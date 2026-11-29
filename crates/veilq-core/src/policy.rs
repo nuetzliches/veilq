@@ -656,8 +656,7 @@ impl Policy {
         }
         // Only a class the bundled head may drop (#175 step 5): fail closed.
         if !self.decider.drop.is_empty() {
-            let head = crate::decider::Decider::from_json(crate::decider::DEMOTE_HEAD)
-                .map_err(|e| e.to_string())?;
+            let head = crate::decider::demote_head();
             let may = head.drop_classes();
             if let Some(class) = self
                 .decider

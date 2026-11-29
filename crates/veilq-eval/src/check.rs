@@ -435,9 +435,8 @@ pub fn engine_for(ner: bool, ocr: bool) -> anyhow::Result<Engine> {
             .ok_or_else(|| anyhow::anyhow!("PDFium is not installed in {}", dir.display()))?;
         // The head veilq brings that marks weak findings in pictures (#175);
         // the check reports what dropping its marks would give.
-        let head = veilq_core::decider::Decider::from_json(veilq_core::decider::DEMOTE_HEAD)?;
         Ok(engine
-            .with_demoter(std::sync::Arc::new(head))
+            .with_demoter(veilq_core::decider::demote_head())
             .with_ocr(std::sync::Arc::new(ocr))
             .with_faces(std::sync::Arc::new(faces))
             .with_signatures(std::sync::Arc::new(signatures))
@@ -592,7 +591,7 @@ pub fn evaluate(
 
 /// The classes the head veilq brings may drop (ADR-0078).
 pub fn drop_classes() -> anyhow::Result<Vec<String>> {
-    let head = veilq_core::decider::Decider::from_json(veilq_core::decider::DEMOTE_HEAD)?;
+    let head = veilq_core::decider::demote_head();
     Ok(head.drop_classes().into_iter().map(str::to_owned).collect())
 }
 

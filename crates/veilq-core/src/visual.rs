@@ -839,17 +839,15 @@ fn candidates(
         .collect();
     let p = page(&first);
     let others: Vec<Rect> = first.iter().map(|l| l.rect).collect();
-    let mut out = Vec::new();
-    // The text each candidate was read in; `None` for one no detector read
-    // (a weak neighbour).
-    let mut read_in: Vec<Option<std::sync::Arc<str>>> = Vec::new();
+    // Each candidate with its boxes and the text it was read in; `None` for
+    // one no detector read (a weak neighbour).
+    let mut out: Vec<Read> = Vec::new();
     for text in std::iter::once(p.text.clone()).chain(unmarked(&p.text)) {
         let text: std::sync::Arc<str> = text.into();
         for c in read(&text, "")? {
             let rects = boxes(&p, c.start, c.end, w, h);
             let rects = with_rest(&c, &text[c.start..c.end], rects, &others, w);
-            out.push((c, rects));
-            read_in.push(Some(text.clone()));
+            out.push((c, rects, Some(text.clone())));
         }
     }
     // A line read badly read again in black and white (ADR-0067) stands in
@@ -891,14 +889,12 @@ fn candidates(
                             confidence: c.confidence,
                             detector: NEIGHBOUR_DETECTOR.into(),
                         };
-                        out.push((n, rects));
-                        read_in.push(None);
+                        out.push((n, rects, None));
                     }
                 }
                 let rects = boxes(&one, c.start, c.end, w, h);
                 let rects = with_rest(&c, &text[c.start..c.end], rects, &others, w);
-                out.push((c, rects));
-                read_in.push(Some(text.clone()));
+                out.push((c, rects, Some(text.clone())));
             }
         }
     }
@@ -933,8 +929,7 @@ fn candidates(
             let text: std::sync::Arc<str> = two.text.as_str().into();
             for c in read(&text, &neighbours(lines, &heads, i))? {
                 let rects = boxes(&two, c.start, c.end, w, h);
-                out.push((c, rects));
-                read_in.push(Some(text.clone()));
+                out.push((c, rects, Some(text.clone())));
             }
         }
     }
@@ -956,17 +951,24 @@ fn candidates(
         let text: std::sync::Arc<str> = a.text.as_str().into();
         for c in engine.ocr_findings_read_again(&text, &context, "contrast")? {
             let rects = boxes(&one, c.start, c.end, w, h);
-            out.push((c, rects));
-            read_in.push(Some(text.clone()));
+            out.push((c, rects, Some(text.clone())));
         }
     }
-    let marks = likely_false(engine, &out, &read_in, (w, h));
+    let marks = likely_false(engine, &out, (w, h));
     Ok(out
         .into_iter()
         .zip(marks)
-        .map(|((c, rects), m)| (c, rects, m))
+        .map(|((c, rects, _), m)| (c, rects, m))
         .collect())
 }
+
+/// A candidate of a picture, its boxes, and the text it was read in (`None`
+/// for one no detector read).
+type Read = (
+    crate::detect::Candidate,
+    Vec<Rect>,
+    Option<std::sync::Arc<str>>,
+);
 
 /// Which of a picture's candidates the learned decider marks as likely no
 /// personal data (#175, ADR-0077), from their measures: the shape of the
@@ -976,30 +978,32 @@ fn candidates(
 /// veilq measures here. A value is marked only where every reading of it is
 /// a weak finding the head marks, and dropped (left unfilled, by the
 /// policy's `[decider] drop`, ADR-0078) only where every reading is
-/// dropped.
-fn likely_false(
-    engine: &Engine,
-    out: &[(crate::detect::Candidate, Vec<Rect>)],
-    read_in: &[Option<std::sync::Arc<str>>],
-    size: (u32, u32),
-) -> Vec<crate::decider::Doubt> {
+/// dropped; a reading without a box counts as one the head does not mark.
+fn likely_false(engine: &Engine, out: &[Read], size: (u32, u32)) -> Vec<crate::decider::Doubt> {
     use crate::decider::Doubt;
+    let head = engine.demoter();
+    // Nothing to measure for: no head marks, and no explanation records.
+    if head.is_none() && !engine.explaining() {
+        return vec![Doubt::None; out.len()];
+    }
     let key = |c: &crate::detect::Candidate, text: &str| text[c.start..c.end].trim().to_lowercase();
     let mut repeats: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
-    for ((c, _), text) in out.iter().zip(read_in) {
+    for (c, _, text) in out {
         if let Some(text) = text {
             *repeats.entry(key(c, text)).or_default() += 1;
         }
     }
-    let head = engine.demoter();
     let drop = &engine.policy().decider.drop;
     let mut every: std::collections::HashMap<String, Doubt> = std::collections::HashMap::new();
-    for ((c, rects), text) in out.iter().zip(read_in) {
+    for (c, rects, text) in out {
         let Some(text) = text else { continue };
         let (Some(x0), Some(y0)) = (
             rects.iter().map(|r| r.x).min(),
             rects.iter().map(|r| r.y).min(),
         ) else {
+            // No box to measure: a reading the head cannot mark, which keeps
+            // its value from being marked elsewhere.
+            every.insert(key(c, text), Doubt::None);
             continue;
         };
         let x1 = rects.iter().map(|r| r.right()).max().unwrap_or(x0);
@@ -1016,8 +1020,7 @@ fn likely_false(
         *e = (*e).min(doubt);
     }
     out.iter()
-        .zip(read_in)
-        .map(|((c, _), text)| {
+        .map(|(c, _, text)| {
             text.as_ref()
                 .and_then(|t| every.get(&key(c, t)).copied())
                 .unwrap_or(Doubt::None)
@@ -1170,7 +1173,7 @@ fn settle(
         // picture is read again to verify it.
         let regions_open = round == 1 && !regions.is_empty();
         if (new.is_empty() && !regions_open) || !apply {
-            let all: Vec<Rect> = filled.iter().chain(&new).copied().collect();
+            let all: Vec<Rect> = filled.iter().chain(&new).chain(regions).copied().collect();
             set_aside(out, aside, &all);
             return Ok(Some(filled));
         }
@@ -1200,12 +1203,14 @@ fn settle(
             ));
         }
     }
-    set_aside(out, aside, &filled);
+    let all: Vec<Rect> = filled.iter().chain(regions).copied().collect();
+    set_aside(out, aside, &all);
     Ok(Some(filled))
 }
 
 /// The findings set aside as dropped (ADR-0078) into the outcome, but for
-/// those a later round filled after all.
+/// those filled after all: by a later round, or inside a region (a face, a
+/// signature, a marked area) that is filled whole.
 fn set_aside(out: &mut Outcome, aside: Vec<(Rect, Finding)>, filled: &[Rect]) {
     out.findings.extend(
         aside
@@ -2612,6 +2617,47 @@ mod tests {
                 .all(|(d, m)| *m != Doubt::Dropped || d == "names:file"),
             "{dropped:?}"
         );
+    }
+
+    #[test]
+    fn a_reading_without_a_box_keeps_its_value_from_being_marked() {
+        use crate::decider::Doubt;
+        let head = crate::decider::tests::SHORT_NAMES.replace("4.5", "6.5");
+        let head = std::sync::Arc::new(crate::decider::Decider::from_json(&head).unwrap());
+        let engine = Engine::new(&crate::Policy::default(), None, b"test", None)
+            .unwrap()
+            .with_demoter(head);
+        let name = |detector: &str| crate::detect::Candidate {
+            start: 0,
+            end: 6,
+            entity: crate::EntityType::new("PERSON").unwrap(),
+            confidence: 0.8,
+            detector: detector.into(),
+        };
+        let text: std::sync::Arc<str> = "Brandt".into();
+        let rect = Rect {
+            x: 10,
+            y: 10,
+            w: 60,
+            h: 20,
+        };
+        // The file's names alone: marked.
+        let weak = vec![(name("names:file"), vec![rect], Some(text.clone()))];
+        assert_eq!(
+            likely_false(&engine, &weak, (1000, 300)),
+            vec![Doubt::Marked]
+        );
+        // The same value read by a pattern, in a reading without a box: no
+        // longer marked anywhere.
+        let mut both = weak.clone();
+        both.push((name("pattern:de.name-role"), Vec::new(), Some(text)));
+        assert_eq!(
+            likely_false(&engine, &both, (1000, 300)),
+            vec![Doubt::None, Doubt::None]
+        );
+        // Without a head, nothing is measured or marked.
+        let plain = Engine::new(&crate::Policy::default(), None, b"test", None).unwrap();
+        assert_eq!(likely_false(&plain, &weak, (1000, 300)), vec![Doubt::None]);
     }
 
     #[test]

@@ -117,7 +117,8 @@ fn distance(a: &str, b: &str) -> usize {
 
 /// Whether a candidate read by OCR is a value of the truth: as [`matches`],
 /// or a word of it read at most one letter off in six (`Wiekbe` for
-/// `Wiebke`), the word at least five letters long.
+/// `Wiebke`), a swap counting once: from six letters on, as a candidate of
+/// five letters is allowed none.
 pub fn near(candidate: &str, truth: &str) -> bool {
     if matches(candidate, truth) {
         return true;

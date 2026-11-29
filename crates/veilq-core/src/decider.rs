@@ -71,6 +71,15 @@ pub(crate) fn is_doubt_reason(reason: &str) -> bool {
 /// only, measured on held-out seeds (ADR-0077).
 pub const DEMOTE_HEAD: &str = include_str!("../assets/demote-v0.json");
 
+/// [`DEMOTE_HEAD`] loaded, once per process: every engine and policy check
+/// shares it. A test holds that it loads.
+pub fn demote_head() -> std::sync::Arc<Decider> {
+    static HEAD: std::sync::LazyLock<std::sync::Arc<Decider>> = std::sync::LazyLock::new(|| {
+        std::sync::Arc::new(Decider::from_json(DEMOTE_HEAD).expect("the bundled head loads"))
+    });
+    HEAD.clone()
+}
+
 /// What a head is and how it was made.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
