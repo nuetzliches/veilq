@@ -6,6 +6,8 @@ Notable changes per release. The format follows
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-11-29
+
 ### Added
 
 - The corpus draws screenshots of app windows with spread (ADR-0075,
