@@ -578,8 +578,7 @@ fn engine(policy: &Policy, action: Option<Action>) -> anyhow::Result<Engine> {
         engine = engine.with_ocr(std::sync::Arc::new(ocr));
         // The head that marks weak findings in pictures (#175): veilq
         // brings it.
-        let head = veilq_core::decider::Decider::from_json(veilq_core::decider::DEMOTE_HEAD)?;
-        engine = engine.with_demoter(std::sync::Arc::new(head));
+        engine = engine.with_demoter(veilq_core::decider::demote_head());
     }
     #[cfg(feature = "ocr")]
     if let Some((model, runtime)) = models::face_files(&dir) {
@@ -823,7 +822,17 @@ fn scan(
                 )?;
             }
         }
-        eprintln!("{total} finding(s) in {} file(s)", results.len());
+        // Findings left unfilled by the policy's `[decider] drop` are no
+        // findings, but they were printed above: the summary says so.
+        let dropped: usize = results.iter().map(|(_, r)| r.dropped.len()).sum();
+        if dropped > 0 {
+            eprintln!(
+                "{total} finding(s) in {} file(s), {dropped} more left unfilled as likely no personal data",
+                results.len()
+            );
+        } else {
+            eprintln!("{total} finding(s) in {} file(s)", results.len());
+        }
     }
     Ok(if total > 0 {
         Outcome::Findings

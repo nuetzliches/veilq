@@ -50,6 +50,18 @@ Notable changes per release. The format follows
   by SHA-256 as before; Python is not needed. An installed runtime stays
   valid. It needs Linux with glibc 2.28 or later and macOS 14 or later;
   `veilq models install --from` expects the wheels by their names.
+- Points from the review before 0.10.0 (#175):
+  - The same line in several places of a picture keeps each place's box
+    in `scan --explain` and `veilq-eval candidates`, the head's training
+    data; all its readings had the first place's box.
+  - A value a pattern reads in a reading without a box is no longer marked
+    as likely false where a weak detector reads it elsewhere.
+  - A dropped finding inside a face, signature or marked area is not
+    listed as unfilled; the area is filled whole.
+  - `scan`'s summary names the findings left unfilled by `[decider]
+    drop`, which its lines show.
+  - The bundled head is read once per process, and a picture is measured
+    only where a head marks or an explanation records.
 - The fill over a line cut by a picture's edge no longer runs across a
   second window beside it (ADR-0074, point 1 withdrawn): it grows over
   ink 60 off the background again, as in ADR-0072. 0.9.0 had lowered the

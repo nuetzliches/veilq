@@ -228,8 +228,8 @@ impl Explain {
     }
 
     /// Adds measures of a picture's candidate (#175: its box, how often its
-    /// value is read) to every reading of `text` that holds a candidate at
-    /// `start..end`; a measure it has already stays.
+    /// value is read) to the first reading of `text` that holds a candidate
+    /// at `start..end` without a box yet; a measure it has already stays.
     pub(crate) fn measure(
         &self,
         text: &str,
@@ -237,13 +237,14 @@ impl Explain {
         measures: &crate::decider::Measures,
     ) {
         let mut readings = self.0.lock().unwrap_or_else(|e| e.into_inner());
-        // Every reading of the text: a file is read twice (ADR-0047), and
-        // the same text again holds the candidate at the same place.
-        for c in readings
+        // The first reading of the text not measured yet: the same line may
+        // stand in several places of a picture, each its own reading, and
+        // the picture's reader measures them in the order they were read.
+        if let Some(c) = readings
             .iter_mut()
             .filter(|r| r.text == text)
             .flat_map(|r| r.candidates.iter_mut())
-            .filter(|c| c.start == start && c.end == end)
+            .find(|c| c.start == start && c.end == end && !c.measures.contains_key("box.x"))
         {
             for (k, v) in measures {
                 c.measures.entry(k).or_insert(*v);
@@ -1073,6 +1074,11 @@ impl Engine {
         let mut engine = self.clone();
         engine.explain = Some(explain);
         engine
+    }
+
+    /// Whether this engine records an explanation (`scan --explain`).
+    pub(crate) fn explaining(&self) -> bool {
+        self.explain.is_some()
     }
 
     /// Measures of a picture's candidate, for `explain` (#175); nothing
@@ -2242,6 +2248,35 @@ mod tests {
         assert_eq!(c.measures["box.h"], 0.1);
         assert_eq!(c.measures["box.below"], 0.7);
         assert!(c.measures.contains_key("text.len"));
+
+        // The same line in two places: each reading keeps its own place.
+        let line = "Frau Lena Brandt";
+        e.scan_str(line, Format::Text).unwrap();
+        e.scan_str(line, Format::Text).unwrap();
+        let (start, end) = {
+            let readings = explain.0.lock().unwrap();
+            let c = readings
+                .iter()
+                .flat_map(|r| r.candidates.iter())
+                .find(|c| c.entity == "PERSON")
+                .expect("the name is a candidate");
+            (c.start, c.end)
+        };
+        for y in [20, 120] {
+            e.explain_measures(
+                line,
+                (start, end),
+                &box_measures((100, y, 300, y + 20), (1000, 200)),
+            );
+        }
+        let ys: Vec<f32> = explain
+            .take()
+            .iter()
+            .flat_map(|r| r.candidates.iter())
+            .filter(|c| c.start == start && c.end == end)
+            .filter_map(|c| c.measures.get("box.y").copied())
+            .collect();
+        assert_eq!(ys, vec![0.1, 0.6]);
     }
 
     /// The values of `report`'s findings in `input` (by the input's spans).
