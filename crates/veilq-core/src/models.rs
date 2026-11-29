@@ -7,7 +7,8 @@
 //! ends the run with exit code 2.
 //!
 //! ONNX Runtime and PDFium are code that veilq loads: they are pinned like a
-//! model, as a release archive of each platform and the library in it.
+//! model, as an archive of each platform (a release archive, or ONNX
+//! Runtime's Python wheel) and the library in it.
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -58,7 +59,14 @@ impl PinnedFile {
     }
 }
 
-const ORT: &str = "https://github.com/microsoft/onnxruntime/releases/download/v1.31.1";
+/// ONNX Runtime 1.31.1 (MIT) as Microsoft publishes it on PyPI: one wheel
+/// per platform, of which only the library is installed; nothing of Python
+/// is needed or run (ADR-0079, #174: its GitHub release answers 404 since
+/// 2026-11-27). The library is the same in every Python version's wheel.
+const ORT_WIN_X64: &str = "https://files.pythonhosted.org/packages/45/b2/793b4051d8dc6acb379ead9b72050f0ffa283ca49a6904add2e218b83e2e";
+const ORT_LINUX_X64: &str = "https://files.pythonhosted.org/packages/eb/27/c6a823bac55b2977bea2027c3ec9393a2c1002cb9a09eb40354563e02730";
+const ORT_LINUX_ARM64: &str = "https://files.pythonhosted.org/packages/ba/e4/1ed1a7a5f4702d899091fa2b976d377995250c307326ec8dc9ae6378aa13";
+const ORT_MACOS_ARM64: &str = "https://files.pythonhosted.org/packages/0e/f7/cecc0efeeea83bff2f7789ae1b80f27fa0f0210d6d9d66d1f0031a6b5e47";
 /// The ONNX export of `urchade/gliner_multi_pii-v1` (Apache-2.0) that
 /// onnx-community publishes on Hugging Face, at a fixed revision (ADR-0022):
 /// veilq ships and hosts no model.
@@ -197,37 +205,37 @@ pub const PINNED: &[PinnedFile] = &[
     PinnedFile {
         detector: "runtime",
         file: "onnxruntime-1.31.1/onnxruntime.dll",
-        base: ORT,
-        name: "onnxruntime-win-x64-1.31.1.zip",
-        sha256: "5869e26bb25314375f2d5ef1877e3ea06b1543d6c710e6e4a1ec2f7177ab4b2c",
-        member: Some("onnxruntime-win-x64-1.31.1/lib/onnxruntime.dll"),
+        base: ORT_WIN_X64,
+        name: "onnxruntime-1.31.1-cp312-cp312-win_amd64.whl",
+        sha256: "ae8a9a351efda685cc59a66226cdefaa37a126c1d66872ca23a2de9425326130",
+        member: Some("onnxruntime/capi/onnxruntime.dll"),
         target: Some(("windows", "x86_64")),
     },
     PinnedFile {
         detector: "runtime",
         file: "onnxruntime-1.31.1/libonnxruntime.so",
-        base: ORT,
-        name: "onnxruntime-linux-x64-1.31.1.tgz",
-        sha256: "c849e36a1ef3e22d4ff217b9d1ce4a3cf5b9467b975610913ae959ad5b16bdc9",
-        member: Some("onnxruntime-linux-x64-1.31.1/lib/libonnxruntime.so.1.31.1"),
+        base: ORT_LINUX_X64,
+        name: "onnxruntime-1.31.1-cp312-cp312-manylinux_2_28_x86_64.whl",
+        sha256: "1f3dea47f2f0e5117c2404cea7d21fd253ae7836a3bf167a501cdfbb2600d536",
+        member: Some("onnxruntime/capi/libonnxruntime.so.1.31.1"),
         target: Some(("linux", "x86_64")),
     },
     PinnedFile {
         detector: "runtime",
         file: "onnxruntime-1.31.1/libonnxruntime.so",
-        base: ORT,
-        name: "onnxruntime-linux-aarch64-1.31.1.tgz",
-        sha256: "5317505e2da99be65f8e2775ba3c2afd6d2961fd78aba1bd8f56159f48820c78",
-        member: Some("onnxruntime-linux-aarch64-1.31.1/lib/libonnxruntime.so.1.31.1"),
+        base: ORT_LINUX_ARM64,
+        name: "onnxruntime-1.31.1-cp312-cp312-manylinux_2_28_aarch64.whl",
+        sha256: "0b9a492176886992e0e875f06bc0367e333f5fff11711a2d642e18b02f3009cc",
+        member: Some("onnxruntime/capi/libonnxruntime.so.1.31.1"),
         target: Some(("linux", "aarch64")),
     },
     PinnedFile {
         detector: "runtime",
         file: "onnxruntime-1.31.1/libonnxruntime.dylib",
-        base: ORT,
-        name: "onnxruntime-osx-arm64-1.31.1.tgz",
-        sha256: "2e1344a1926ee50eb25b38153cb6992c3567515aef0e677a1a520a1798896d6f",
-        member: Some("onnxruntime-osx-arm64-1.31.1/lib/libonnxruntime.dylib"),
+        base: ORT_MACOS_ARM64,
+        name: "onnxruntime-1.31.1-cp312-cp312-macosx_14_0_arm64.whl",
+        sha256: "96dd2564b10ea7153ad9c207e7cd8e5917cb3ba521e0e0a62ac03486fdc8d56c",
+        member: Some("onnxruntime/capi/libonnxruntime.1.31.1.dylib"),
         target: Some(("macos", "aarch64")),
     },
     PinnedFile {
@@ -488,8 +496,9 @@ pub fn install(f: &PinnedFile, download: &Path, model_dir: &Path) -> Result<Path
     Ok(target)
 }
 
-/// Writes `member` of the archive `archive` (a `.zip` by its `name`, else a
-/// `.tar.gz`) to `out`; `false` when the archive has no such member.
+/// Writes `member` of the archive `archive` (a `.zip` or a Python wheel,
+/// `.whl`, which is a zip, by its `name`, else a `.tar.gz`) to `out`;
+/// `false` when the archive has no such member.
 pub fn unpack(archive: &Path, name: &str, member: &str, out: &Path) -> Result<bool, Error> {
     let io = |source| Error::Io {
         path: out.to_path_buf(),
@@ -500,7 +509,7 @@ pub fn unpack(archive: &Path, name: &str, member: &str, out: &Path) -> Result<bo
         path: archive.into(),
         source,
     })?;
-    if name.ends_with(".zip") {
+    if name.ends_with(".zip") || name.ends_with(".whl") {
         let mut zip = zip::ZipArchive::new(file).map_err(|e| Error::Format(e.to_string()))?;
         let Ok(mut m) = zip.by_name(member) else {
             return Ok(false);
@@ -574,8 +583,14 @@ mod tests {
     fn urls_are_complete() {
         for f in PINNED {
             let u = f.url();
+            // The hosts a download may come from; PyPI's files host for
+            // ONNX Runtime's wheels only (ADR-0079).
             assert!(
-                u.starts_with("https://github.com/") || u.starts_with("https://huggingface.co/"),
+                u.starts_with("https://github.com/")
+                    || u.starts_with("https://huggingface.co/")
+                    || (u.starts_with("https://files.pythonhosted.org/packages/")
+                        && f.detector == "runtime"
+                        && f.name.ends_with(".whl")),
                 "{u}"
             );
             assert_eq!(f.sha256.len(), 64);
@@ -622,6 +637,21 @@ mod tests {
             target: None,
         };
         let out = install(&f, &zip_path, dir.path()).unwrap();
+        assert_eq!(std::fs::read(out).unwrap(), b"library");
+
+        // A Python wheel is a zip by another name (ADR-0079).
+        let wheel = dir.path().join("rt-1.0-cp312-cp312-win_amd64.whl");
+        std::fs::copy(&zip_path, &wheel).unwrap();
+        let out = dir.path().join("from-wheel.dll");
+        assert!(
+            unpack(
+                &wheel,
+                "rt-1.0-cp312-cp312-win_amd64.whl",
+                "rt/lib/onnxruntime.dll",
+                &out
+            )
+            .unwrap()
+        );
         assert_eq!(std::fs::read(out).unwrap(), b"library");
     }
 }

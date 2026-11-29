@@ -129,8 +129,9 @@ keeps them in the model directory (`veilq models list` shows where;
 | `face-verify` | weak face boxes (with `face`): an icon, a hand or a photo's detail YuNet took for a face is left unfilled, and the report says so | veilq-face-verify-v1 (`nuetzliches/veilq-face-verify-v1`): MobileNetV3-small trained by nuetzliches on synthetic pictures only, Apache-2.0 | 6 MB |
 
 `ner`, `ocr`, `htr`, `face`, `face-verify` and `signature` share ONNX Runtime (Microsoft, MIT, 33 MB), fetched with
-the first of them. ONNX Runtime and PDFium are pinned for Windows x86_64,
-Linux x86_64 and arm64, and macOS on Apple Silicon.
+the first of them: the library out of Microsoft's wheel on PyPI (ADR-0079); Python is not needed. ONNX Runtime and
+PDFium are pinned for Windows x86_64, Linux x86_64 and arm64 (glibc 2.28 or later), and macOS 14 or later on Apple
+Silicon.
 
 ```sh
 veilq models fetch ner

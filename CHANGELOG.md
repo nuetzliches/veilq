@@ -44,6 +44,12 @@ Notable changes per release. The format follows
 
 ### Fixed
 
+- `veilq models fetch` works again (ADR-0079, #174): ONNX Runtime 1.31.1
+  comes from Microsoft's wheels on PyPI, since its GitHub release answers
+  404 since 2026-11-27. Only the library is taken out of the wheel, pinned
+  by SHA-256 as before; Python is not needed. An installed runtime stays
+  valid. It needs Linux with glibc 2.28 or later and macOS 14 or later;
+  `veilq models install --from` expects the wheels by their names.
 - The fill over a line cut by a picture's edge no longer runs across a
   second window beside it (ADR-0074, point 1 withdrawn): it grows over
   ink 60 off the background again, as in ADR-0072. 0.9.0 had lowered the
