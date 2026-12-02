@@ -122,3 +122,4 @@ keep it to about a page.
 | [0080](0080-a-box-grows-only-over-a-hands-sparse-ink.md) | A box grows only over a hand's sparse ink | Accepted |
 | [0081](0081-a-review-reason-carries-a-code-and-its-values.md) | A review reason carries a code and its values | Accepted |
 | [0082](0082-findings-are-released-in-a-batch-by-one-explicit-run.md) | Findings are released in a batch, by one explicit run | Accepted |
+| [0083](0083-a-name-across-the-cells-of-a-pictures-row-is-none.md) | A name across the cells of a picture's row is none | Accepted |

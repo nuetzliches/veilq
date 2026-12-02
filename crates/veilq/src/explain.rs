@@ -108,6 +108,7 @@ fn verdict(v: Verdict) -> &'static str {
         Verdict::RoleWords => "role words",
         Verdict::Account => "system account",
         Verdict::Placeholder => "placeholder",
+        Verdict::Cells => "across cells",
     }
 }
 

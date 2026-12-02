@@ -165,6 +165,7 @@ export const de: Record<MessageKey, string> = {
   'verdict.role_words': 'nur Rollenwörter',
   'verdict.account': 'ein Systemkonto',
   'verdict.placeholder': 'ein Platzhalter',
+  'verdict.cells': 'über die Zellen einer Zeile hinweg',
 
   'where.span': 'Zeile {line}, Spalte {column}',
   'where.cell': 'Zeile {row}, Spalte {column}',

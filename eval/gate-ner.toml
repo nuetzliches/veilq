@@ -30,13 +30,13 @@ precision = 0.5
 recall = 0.66
 precision = 0.8
 
-# A news portal's start page (#161, #175): shortcut labels side by side
-# read as one name, a product's model named like a person, a noun that
-# means a person at a headline's start, a word after a hyphen; each
-# repeated by the file's names (7 to 9 false findings).
+# A news portal's start page (#161, #175): a product's model named like a
+# person, a noun that means a person at a headline's start, a word after a
+# hyphen; each repeated by the file's names (5 to 6 false findings). The
+# shortcut labels read as one name are gone (ADR-0083).
 [profiles."de/png/portal"]
 recall = 1.0
-precision = 0.5
+precision = 0.6
 
 # Settings windows in a dark theme (ADR-0072): the word before the cut
 # phone owner's name taken for a name of the file.
