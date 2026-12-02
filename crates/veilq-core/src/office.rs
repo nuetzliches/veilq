@@ -24,7 +24,7 @@ use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
 use crate::detect::Candidate;
-use crate::finding::{EntityType, Finding, Location};
+use crate::finding::{EntityType, Finding, Location, Reason};
 use crate::mapping::Entry;
 use crate::policy::Embedded;
 use crate::xml::{self, TagKind, Token};
@@ -36,10 +36,10 @@ pub struct Outcome {
     pub output: Vec<u8>,
     pub findings: Vec<Finding>,
     pub mapping: Vec<Entry>,
-    pub review_reasons: Vec<String>,
+    pub review_reasons: Vec<Reason>,
     /// Lines of a picture OCR read badly, where nothing was filled: their
-    /// place, as the messages say it; one review reason at the end (#52).
-    pub weak_lines: Vec<String>,
+    /// place; one review reason at the end (#52).
+    pub weak_lines: Vec<crate::Area>,
     /// Mail headers removed unread (ADR-0063); one review reason at the end.
     pub removed_headers: usize,
 }
@@ -282,9 +282,13 @@ pub fn process(engine: &Engine, input: &[u8], apply: bool) -> Result<Outcome, Er
             out.review_reasons.extend(inner.review_reasons);
             new_data.insert(name.clone(), inner.output);
         } else if lower.contains("printersettings") {
-            out.review_reasons.push(format!(
-                "{name}: printer settings are kept as they are, unread"
-            ));
+            out.review_reasons.push(
+                Reason::new(
+                    "printer_settings_kept",
+                    format!("{name}: printer settings are kept as they are, unread"),
+                )
+                .with("part", name.as_str()),
+            );
         } else if lower.contains("/fonts/")
             && (lower.ends_with(".odttf") || lower.ends_with(".ttf"))
         {
@@ -293,7 +297,8 @@ pub fn process(engine: &Engine, input: &[u8], apply: bool) -> Result<Outcome, Er
             let (bytes, run) = engine
                 .run_bytes(data, f, apply)
                 .map_err(|e| error(format!("{name}: {e}")))?;
-            out.review_reasons.extend(run.report.review_reasons.clone());
+            out.review_reasons
+                .extend(run.report.reasons().into_iter().map(|r| r.in_part(name)));
             for mut finding in run.report.into_all_findings() {
                 if let Location::Region { part, .. } = &mut finding.location {
                     *part = Some(name.clone());
@@ -334,9 +339,13 @@ pub fn process(engine: &Engine, input: &[u8], apply: bool) -> Result<Outcome, Er
         }
     }
     if blanked > 0 {
-        out.review_reasons.push(format!(
-            "{blanked} embedded image(s) were blanked, not read"
-        ));
+        out.review_reasons.push(
+            Reason::new(
+                "images_blanked",
+                format!("{blanked} embedded image(s) were blanked, not read"),
+            )
+            .with("n", blanked),
+        );
     }
     if apply {
         let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
@@ -2169,7 +2178,7 @@ mod tests {
         assert!(
             run.report
                 .review_reasons
-                .contains(&crate::decider::lifted_reason(1)),
+                .contains(&crate::decider::lifted_reason(1).text),
             "{:?}",
             run.report.review_reasons
         );

@@ -45,11 +45,8 @@ const NAMES_LATE_STREAMED: &str = "a name found further on also stands earlier i
 const NAMES_DOUBTFUL: &str = "a word read off a picture in lower case is one letter off a name of the file and was not filled: look whether it is that name";
 
 /// Adds `reason` to `report` once and asks for a review.
-fn review(report: &mut Report, reason: &str) {
-    if !report.review_reasons.iter().any(|r| r == reason) {
-        report.review_reasons.push(reason.to_owned());
-    }
-    report.review_required = true;
+fn review(report: &mut Report, reason: crate::Reason) {
+    report.add_reason(reason);
 }
 
 /// An input format.
@@ -539,7 +536,7 @@ impl Engine {
         let mut out = engine.whole_names(once, &report)?;
         let n = lifted.load(std::sync::atomic::Ordering::Relaxed);
         if n > 0 {
-            review(report(&mut out), &crate::decider::lifted_reason(n));
+            review(report(&mut out), crate::decider::lifted_reason(n));
         }
         Ok(out)
     }
@@ -564,13 +561,19 @@ impl Engine {
             let mut out = once(&engine)?;
             let last = !names.late() || pass == NAME_PASSES;
             if last && names.doubtful() {
-                review(report(&mut out), NAMES_DOUBTFUL);
+                review(
+                    report(&mut out),
+                    crate::Reason::new("names_doubtful", NAMES_DOUBTFUL),
+                );
             }
             if !names.late() {
                 return Ok(out);
             }
             if pass == NAME_PASSES {
-                review(report(&mut out), NAMES_LATE);
+                review(
+                    report(&mut out),
+                    crate::Reason::new("names_late", NAMES_LATE),
+                );
                 return Ok(out);
             }
             // The second reading's explanation replaces the first's.
@@ -656,7 +659,7 @@ impl Engine {
             let mut run = engine.run(input, output, format)?;
             let n = lifted.load(std::sync::atomic::Ordering::Relaxed);
             if n > 0 {
-                review(&mut run.report, &crate::decider::lifted_reason(n));
+                review(&mut run.report, crate::decider::lifted_reason(n));
             }
             return Ok(run);
         }
@@ -668,7 +671,10 @@ impl Engine {
             engine.names = Some(names.clone());
             let mut run = engine.run(input, output, format)?;
             if names.late() {
-                review(&mut run.report, NAMES_LATE_STREAMED);
+                review(
+                    &mut run.report,
+                    crate::Reason::new("names_late_streamed", NAMES_LATE_STREAMED),
+                );
             }
             return Ok(run);
         }
@@ -1330,11 +1336,14 @@ impl Engine {
 
     /// The report of a run: without NER it asks for a review, since names
     /// that no word marks may be left (ADR-0022).
-    fn report(&self, findings: Vec<Finding>, mut reasons: Vec<String>) -> Report {
+    fn report(&self, findings: Vec<Finding>, mut reasons: Vec<crate::Reason>) -> Report {
         if !self.detector.has_ner() {
             reasons.insert(
                 0,
-                "NER did not run: names without a word that marks them (`Frau`, `Hallo`, a column `name`) may be left; `veilq models fetch ner`".into(),
+                crate::Reason::new(
+                    "ner_missing",
+                    "NER did not run: names without a word that marks them (`Frau`, `Hallo`, a column `name`) may be left; `veilq models fetch ner`",
+                ),
             );
         }
         // A threshold raised for this run lets through what the policy
@@ -1356,8 +1365,7 @@ impl Engine {
             reasons.push(crate::decider::dropped_reason(dropped));
         }
         let mut report = Report::new(findings);
-        report.review_required = !reasons.is_empty();
-        report.review_reasons = reasons;
+        report.set_reasons(reasons);
         report.purposes = self.detector.policy().effective_purposes();
         report
     }
@@ -2905,18 +2913,20 @@ mod tests {
         );
         assert_eq!(report.findings.len(), 3);
         assert_eq!(report.dropped.len(), 1);
-        let doubts: Vec<&String> = report
-            .review_reasons
-            .iter()
-            .filter(|r| crate::decider::is_doubt_reason(r))
+        let doubts: Vec<crate::ReviewNote> = report
+            .reasons()
+            .into_iter()
+            .filter(crate::decider::is_doubt_reason)
+            .map(|r| r.note)
             .collect();
         assert_eq!(
             doubts,
             vec![
-                &crate::decider::marked_reason(2),
-                &crate::decider::dropped_reason(1)
+                crate::decider::marked_reason(2).note,
+                crate::decider::dropped_reason(1).note
             ]
         );
+        assert_eq!(report.review_reasons.len(), report.review_notes.len());
         // A container takes a part's report whole, the dropped ones marked.
         let all = report.into_all_findings();
         assert_eq!(all.iter().filter(|f| f.dropped).count(), 1);
@@ -2949,7 +2959,7 @@ mod tests {
         assert!(
             run.report
                 .review_reasons
-                .contains(&crate::decider::lifted_reason(1)),
+                .contains(&crate::decider::lifted_reason(1).text),
             "{:?}",
             run.report.review_reasons
         );
@@ -2993,7 +3003,7 @@ mod tests {
         assert!(
             run.report
                 .review_reasons
-                .contains(&crate::decider::lifted_reason(2)),
+                .contains(&crate::decider::lifted_reason(2).text),
             "{:?}",
             run.report.review_reasons
         );

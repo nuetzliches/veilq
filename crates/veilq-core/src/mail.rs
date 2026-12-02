@@ -23,7 +23,7 @@ use base64::Engine as _;
 use regex::Regex;
 
 use crate::detect::Candidate;
-use crate::finding::{Finding, Location};
+use crate::finding::{Finding, Location, Reason};
 use crate::office::{self, Outcome, Piece, Place, Segment};
 use crate::policy::Embedded;
 use crate::{Engine, Error, Format};
@@ -83,10 +83,15 @@ pub fn process(engine: &Engine, input: &[u8], apply: bool) -> Result<Outcome, Er
     };
     out.output = part(engine, input, "", eol, apply, &mut out)?;
     if out.removed_headers > 0 {
-        out.review_reasons.push(format!(
-            "{} transport or client header(s) (Received, X-…) were removed unread",
-            out.removed_headers
-        ));
+        let reason = Reason::new(
+            "mail_headers_removed",
+            format!(
+                "{} transport or client header(s) (Received, X-…) were removed unread",
+                out.removed_headers
+            ),
+        )
+        .with("n", out.removed_headers);
+        out.review_reasons.push(reason);
     }
     Ok(out)
 }
@@ -680,7 +685,8 @@ fn leaf(
             let (bytes, run) = engine
                 .run_bytes(data, f, apply)
                 .map_err(|e| error(format!("{label}: {e}")))?;
-            out.review_reasons.extend(run.report.review_reasons.clone());
+            out.review_reasons
+                .extend(run.report.reasons().into_iter().map(|r| r.in_part(label)));
             relabel(run.report.into_all_findings(), label, out);
             out.mapping.extend(run.mapping);
             return Ok(apply.then_some((bytes, false)));
@@ -707,7 +713,8 @@ fn leaf(
         let (bytes, run) = engine
             .run_bytes(data, f, apply)
             .map_err(|e| error(format!("{label}: {e}")))?;
-        out.review_reasons.extend(run.report.review_reasons.clone());
+        out.review_reasons
+            .extend(run.report.reasons().into_iter().map(|r| r.in_part(label)));
         relabel(run.report.into_all_findings(), label, out);
         return Ok(apply.then_some((bytes, false)));
     }
@@ -722,9 +729,13 @@ fn leaf(
                 "{label}: an image, and OCR is not installed to read it (`veilq models fetch ocr`, or set [office] embedded = \"remove\" to blank it)"
             ))),
             Embedded::Remove => {
-                out.review_reasons.push(format!(
-                    "{label}: an image was blanked, not read (OCR is not installed)"
-                ));
+                out.review_reasons.push(
+                    Reason::new(
+                        "image_blanked",
+                        format!("{label}: an image was blanked, not read (OCR is not installed)"),
+                    )
+                    .with("part", label),
+                );
                 let blank = if mime == "image/gif" || picture == Some(Format::Gif) {
                     office::BLANK_GIF
                 } else {
@@ -1389,7 +1400,9 @@ Siehe Anlage.\r\n\
         assert!(
             r.review_reasons
                 .iter()
-                .any(|m| m.starts_with("2 transport or client header(s)")),
+                .any(|m| m.text.starts_with("2 transport or client header(s)")
+                    && m.code() == "mail_headers_removed"
+                    && m.note.values["n"] == 2),
             "{:?}",
             r.review_reasons
         );

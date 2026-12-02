@@ -117,7 +117,16 @@ export function scrollFor(
 
 /** The middle of finding `index` (`data-finding`) in `body`'s content, or null when it shows none. */
 export function findingIn(body: HTMLElement, index: number): { x: number; y: number } | null {
-  const el = body.querySelector<HTMLElement>(`[data-finding="${index}"]`);
+  return centreIn(body, `[data-finding="${index}"]`);
+}
+
+/** The middle of the place a review reason names (ADR-0081), as `findingIn` gives a finding's. */
+export function shownIn(body: HTMLElement): { x: number; y: number } | null {
+  return centreIn(body, '[data-shown]');
+}
+
+function centreIn(body: HTMLElement, selector: string): { x: number; y: number } | null {
+  const el = body.querySelector<HTMLElement>(selector);
   if (!el) return null;
   const r = body.getBoundingClientRect();
   const b = el.getBoundingClientRect();

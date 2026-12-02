@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { de } from '@/lib/messages/de';
 import { en } from '@/lib/messages/en';
 import { format, systemLocale } from './i18n';
-import { describeLocation, missingModels } from './labels';
+import { describeLocation, missingModels, reviewPlace, reviewText } from './labels';
+import schema from '../../../schema/report.schema.json';
 
 describe('systemLocale', () => {
   it('takes German where the first language is German, English otherwise', () => {
@@ -38,6 +39,50 @@ describe('catalogues', () => {
     for (const [key, message] of Object.entries(de)) {
       expect(message, key).not.toMatch(/schwaerz|fuer\b|ueber\b|oeffn|schliess|groess|waehl|loesch|pruef|aender/i);
     }
+  });
+});
+
+describe('review notes (ADR-0081)', () => {
+  const codes: string[] = schema.$defs.ReviewNote.properties.code.enum;
+
+  it('have a message for every code of the report schema, in both languages', () => {
+    expect(codes.length).toBeGreaterThan(20);
+    for (const code of codes) {
+      expect(en, code).toHaveProperty([`review.${code}`]);
+      expect(de, code).toHaveProperty([`review.${code}`]);
+    }
+  });
+
+  it('have no message for a code the schema does not know', () => {
+    const keys = Object.keys(en).filter((k) => k.startsWith('review.') && !['review.show', 'review.showTitle', 'review.inPart'].includes(k));
+    for (const k of keys) expect(codes, k).toContain(k.slice('review.'.length).replace(/\.one$/, ''));
+  });
+
+  it('say a reason with its values, a count of one apart, and fall back to the sentence', () => {
+    expect(reviewText('OCR read 2 lines …', { code: 'weak_lines', values: { n: 2, x: 1, y: 2, width: 3, height: 4 } })).toMatch(
+      /^Text recognition read 2 lines/,
+    );
+    expect(reviewText('…', { code: 'weak_lines', values: { n: 1 } })).toMatch(/^Text recognition read 1 line /);
+    expect(reviewText('threshold …', { code: 'threshold_raised_for', values: { entity: 'PERSON', from: 70, to: 82.5 } })).toBe(
+      'The threshold for Name was raised from 70 % to 82.5 % for this run.',
+    );
+    expect(reviewText('a sentence of a newer veilq', { code: 'a_new_code' })).toBe('a sentence of a newer veilq');
+    expect(reviewText('without a note')).toBe('without a note');
+    expect(reviewText('…', { code: 'faces_found', values: { part: 'word/media/image1.png' } })).toMatch(
+      /^word\/media\/image1\.png: Faces were found/,
+    );
+  });
+
+  it('frame a place only where the picture is shown as such', () => {
+    expect(reviewPlace({ code: 'weak_lines', values: { n: 1, x: 1, y: 2, width: 3, height: 4, frame: 2 } })).toEqual({
+      x: 1,
+      y: 2,
+      width: 3,
+      height: 4,
+      frame: 2,
+    });
+    expect(reviewPlace({ code: 'weak_lines', values: { n: 1, part: 'word/media/image1.png', x: 1, y: 2, width: 3, height: 4 } })).toBeNull();
+    expect(reviewPlace({ code: 'faces_found' })).toBeNull();
   });
 });
 

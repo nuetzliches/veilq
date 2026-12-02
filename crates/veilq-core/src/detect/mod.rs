@@ -622,31 +622,44 @@ impl Detector {
     /// Where the run's threshold lets through what the policy would have
     /// found, one sentence each (ADR-0046): the default, then each type
     /// whose own threshold is lower than the run's and not the default.
-    pub fn raised_thresholds(&self) -> Vec<String> {
+    pub fn raised_thresholds(&self) -> Vec<crate::Reason> {
         let Some(run) = self.min_confidence else {
             return Vec::new();
         };
         let run = round(run);
         let default = round(self.policy.defaults.min_confidence);
+        // In percent, to a tenth, as the sentence says it.
+        let number = |x: f32| f64::from((x * 1000.0).round()) / 10.0;
         let mut out = Vec::new();
         if run > default {
-            out.push(format!(
+            let text = format!(
                 "threshold raised from {} to {} for this run",
                 percent(default),
                 percent(run)
-            ));
+            );
+            out.push(
+                crate::Reason::new("threshold_raised", text)
+                    .with("from", number(default))
+                    .with("to", number(run)),
+            );
         }
         for (entity, rule) in &self.policy.entities {
             if let Some(own) = rule.min_confidence.map(round)
                 && own < run
                 && own != default
             {
-                out.push(format!(
+                let text = format!(
                     "threshold for {} raised from {} to {} for this run",
                     entity.as_str(),
                     percent(own),
                     percent(run)
-                ));
+                );
+                out.push(
+                    crate::Reason::new("threshold_raised_for", text)
+                        .with("entity", entity.as_str())
+                        .with("from", number(own))
+                        .with("to", number(run)),
+                );
             }
         }
         out

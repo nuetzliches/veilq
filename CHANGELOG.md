@@ -6,6 +6,22 @@ Notable changes per release. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- The report carries `review_notes` (ADR-0081): each review reason as a
+  stable code with its values (counts, percentages, a type, a part, a
+  place in a picture), beside the English sentences of `review_reasons`,
+  which stay as they are. The UI shows every reason in German or English
+  by its code, and a reason that names a place in the picture gets a
+  "Show" button that zooms to it, frames it and dims the rest.
+
+### Fixed
+
+- A box in a picture grows up and down only over a hand's sparse ink
+  (ADR-0080): a name in a headline set on a photo, or a label under an
+  icon, no longer gets a box twice its line's height that covers the line
+  above or reaches into the icon.
+
 ## [0.10.0] - 2026-11-29
 
 ### Added

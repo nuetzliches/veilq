@@ -137,6 +137,115 @@ pub struct Finding {
     pub dropped: bool,
 }
 
+/// The codes of review reasons (ADR-0081). A new kind of reason adds its
+/// code here, to the schema (`schema/report.schema.json`) and to the UI's
+/// messages; tests check all three.
+pub const REVIEW_CODES: &[&str] = &[
+    "boxes_only",
+    "decider_dropped",
+    "decider_lifted",
+    "decider_marked",
+    "faces_found",
+    "faces_left",
+    "handwriting",
+    "image_blanked",
+    "images_blanked",
+    "images_removed",
+    "mail_headers_removed",
+    "names_doubtful",
+    "names_late",
+    "names_late_streamed",
+    "ner_missing",
+    "pdf_as_images",
+    "printer_settings_kept",
+    "signatures_found",
+    "threshold_raised",
+    "threshold_raised_for",
+    "unverified",
+    "weak_lines",
+];
+
+/// A review reason as a code and its values (ADR-0081). The values are
+/// counts, percentages, an entity type, a part's name and a place in a
+/// picture; never a value read from the input.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ReviewNote {
+    /// What kind of reason, stable across versions: one of
+    /// [`REVIEW_CODES`]. A reader that does not know a code shows the
+    /// sentence of `review_reasons`.
+    #[schemars(extend("enum" = REVIEW_CODES))]
+    pub code: String,
+    /// What the sentence names, by key: `n`, `from`, `to`, `entity`,
+    /// `part`, `rounds`, and `x`, `y`, `width`, `height`, `frame` for a
+    /// place in a picture.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub values: std::collections::BTreeMap<String, serde_json::Value>,
+}
+
+/// A review reason while a run collects them: the English sentence the
+/// report's `review_reasons` holds, and its note. Two reasons are the same
+/// when their sentences are.
+#[derive(Debug, Clone)]
+pub struct Reason {
+    pub text: String,
+    pub note: ReviewNote,
+}
+
+impl Reason {
+    /// A reason of `code`, one of [`REVIEW_CODES`]; another is a bug, and
+    /// panics in a debug build.
+    pub fn new(code: &str, text: impl Into<String>) -> Self {
+        debug_assert!(REVIEW_CODES.contains(&code), "unknown review code {code}");
+        Self {
+            text: text.into(),
+            note: ReviewNote {
+                code: code.to_owned(),
+                values: std::collections::BTreeMap::new(),
+            },
+        }
+    }
+
+    /// The reason with `key` set to `value`.
+    pub fn with(mut self, key: &str, value: impl Into<serde_json::Value>) -> Self {
+        self.note.values.insert(key.to_owned(), value.into());
+        self
+    }
+
+    /// The reason of a part (a picture in a document, a mail's attachment)
+    /// taken into its container's report: its note names the part, unless
+    /// a deeper container named one already.
+    pub fn in_part(mut self, part: &str) -> Self {
+        self.note
+            .values
+            .entry("part".to_owned())
+            .or_insert_with(|| part.into());
+        self
+    }
+
+    pub fn code(&self) -> &str {
+        &self.note.code
+    }
+}
+
+impl PartialEq for Reason {
+    fn eq(&self, other: &Self) -> bool {
+        self.text == other.text
+    }
+}
+
+impl PartialEq<str> for Reason {
+    fn eq(&self, other: &str) -> bool {
+        self.text == other
+    }
+}
+
+impl PartialEq<&str> for Reason {
+    fn eq(&self, other: &&str) -> bool {
+        self.text == *other
+    }
+}
+
 /// What a run found and how far its result can be trusted.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -151,6 +260,11 @@ pub struct Report {
     /// Why `review_required` is set, one sentence each.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub review_reasons: Vec<String>,
+    /// The same reasons as codes with their values, one per sentence of
+    /// `review_reasons` and in its order (ADR-0081): what a user interface
+    /// says in its own language.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub review_notes: Vec<ReviewNote>,
     /// What the run was for (ADR-0040): the purposes of its policy,
     /// `general` first. A coarse label, nothing about who ran it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -171,9 +285,38 @@ impl Report {
             findings,
             review_required: false,
             review_reasons: Vec::new(),
+            review_notes: Vec::new(),
             purposes: Vec::new(),
             dropped,
         }
+    }
+
+    /// The report's review reasons, each with its note.
+    pub fn reasons(&self) -> Vec<Reason> {
+        self.review_reasons
+            .iter()
+            .zip(&self.review_notes)
+            .map(|(text, note)| Reason {
+                text: text.clone(),
+                note: note.clone(),
+            })
+            .collect()
+    }
+
+    /// Sets the review reasons, and asks for a review when there are any.
+    pub fn set_reasons(&mut self, reasons: Vec<Reason>) {
+        self.review_required = !reasons.is_empty();
+        (self.review_reasons, self.review_notes) =
+            reasons.into_iter().map(|r| (r.text, r.note)).unzip();
+    }
+
+    /// Adds `reason` once and asks for a review.
+    pub fn add_reason(&mut self, reason: Reason) {
+        if !self.review_reasons.contains(&reason.text) {
+            self.review_reasons.push(reason.text);
+            self.review_notes.push(reason.note);
+        }
+        self.review_required = true;
     }
 
     /// Every finding of the report, the dropped ones marked so: for a
