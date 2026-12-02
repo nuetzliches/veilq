@@ -21,6 +21,10 @@ const props = defineProps<{
   busy?: boolean;
   /** Per finding, whether it can be released by a mark (#34): a box in text. */
   releasable?: boolean[];
+  /** Findings put aside to release together (ADR-0082). */
+  aside?: number[];
+  /** Per finding, the releasable findings of its value, itself among them. */
+  same?: number[][];
   /** Findings the learned decider left unfilled by the policy's `[decider] drop` (ADR-0078). */
   dropped?: Finding[];
   /** Per dropped finding, whether a mark can fill it after all. */
@@ -32,8 +36,26 @@ const emit = defineEmits<{
   close: [];
   explain: [];
   release: [index: number];
+  putAside: [index: number, shift: boolean];
+  putAsideSame: [index: number];
+  releaseAside: [];
+  discardAside: [];
   fill: [index: number];
 }>();
+
+/** A click on a row selects it; with Ctrl (Cmd) or Shift it puts the finding aside instead (ADR-0082). */
+function onRow(i: number, e: MouseEvent) {
+  if ((e.ctrlKey || e.metaKey || e.shiftKey) && props.releasable?.[i]) {
+    emit('putAside', i, e.shiftKey);
+    return;
+  }
+  emit('select', i);
+}
+
+/** How many more findings of its value a finding has, to put aside with it. */
+function others(i: number): number {
+  return (props.same?.[i]?.length ?? 1) - 1;
+}
 
 const list = ref<HTMLElement | null>(null);
 
@@ -57,20 +79,39 @@ watch(
       <span class="spacer" />
       <button class="small" :aria-label="t('common.close')" @click="emit('close')">×</button>
     </header>
+    <div v-if="aside?.length" class="batch" role="group" :aria-label="t('batch.title')">
+      <span>{{ plural(aside.length, 'batch.countOne', 'batch.countOther') }}</span>
+      <span class="spacer" />
+      <button class="small" :disabled="busy" @click="emit('discardAside')">{{ t('batch.discard') }}</button>
+      <button class="primary small" :disabled="busy" :title="t('batch.applyTitle')" @click="emit('releaseAside')">
+        {{ t('batch.apply', { n: aside.length }) }}
+      </button>
+    </div>
     <div class="scroll">
       <ol v-if="findings.length" ref="list" class="list">
         <li
           v-for="(f, i) in findings"
           :key="i"
-          :class="{ hot: hovered === i, sel: selected === i, doubt: f.likely_false }"
+          :class="{ hot: hovered === i, sel: selected === i, doubt: f.likely_false, aside: aside?.includes(i) }"
           @mouseenter="emit('hover', i)"
           @mouseleave="emit('hover', null)"
         >
+          <input
+            v-if="releasable?.[i]"
+            class="pick"
+            type="checkbox"
+            :checked="aside?.includes(i)"
+            :disabled="busy"
+            :aria-label="t('batch.pickLabel', { n: i + 1 })"
+            :title="t('batch.pickTitle')"
+            @click="emit('putAside', i, ($event as MouseEvent).shiftKey)"
+          />
+          <span v-else class="pick" />
           <button
             class="row"
             :aria-current="selected === i"
             :title="shown[i] ? t('findings.showTitle') : t('findings.notShownTitle')"
-            @click="emit('select', i)"
+            @click="onRow(i, $event)"
           >
             <span class="num">{{ i + 1 }}</span>
             <span class="what">
@@ -84,8 +125,16 @@ watch(
             </span>
           </button>
           <p v-if="selected === i && releasable?.[i]" class="release">
-            <button class="small" :disabled="busy" :title="t('marks.releaseTitle')" @click="emit('release', i)">
-              {{ t('marks.release') }}
+            <button
+              class="small"
+              :disabled="busy"
+              :title="aside?.length ? t('batch.pickTitle') : t('marks.releaseTitle')"
+              @click="emit('release', i)"
+            >
+              {{ aside?.length ? (aside.includes(i) ? t('batch.unpick') : t('batch.pick')) : t('marks.release') }}
+            </button>
+            <button v-if="others(i) > 0" class="small" :disabled="busy" :title="t('batch.sameTitle')" @click="emit('putAsideSame', i)">
+              {{ t('batch.same', { n: others(i) + 1 }) }}
             </button>
           </p>
         </li>
@@ -167,7 +216,34 @@ h2 {
   list-style: none;
 }
 li {
+  position: relative;
   border-bottom: 1px solid var(--border);
+}
+/* The box to put a finding aside (ADR-0082), left of its row. */
+.pick {
+  position: absolute;
+  top: 12px;
+  left: 6px;
+  width: 14px;
+  height: 14px;
+  margin: 0;
+}
+li.aside .what strong {
+  text-decoration: line-through;
+  color: var(--text-muted);
+}
+.batch {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3) var(--space-2) var(--space-4);
+  border-bottom: 1px solid var(--border);
+  background: var(--accent-soft);
+  font-size: 12.5px;
+}
+.batch button {
+  flex: none;
+  white-space: nowrap;
 }
 li.hot {
   background: var(--accent-soft);
@@ -181,7 +257,7 @@ li.sel {
   align-items: center;
   gap: var(--space-3);
   width: 100%;
-  padding: var(--space-2) var(--space-4);
+  padding: var(--space-2) var(--space-4) var(--space-2) 26px;
   border: 0;
   border-radius: 0;
   background: none;

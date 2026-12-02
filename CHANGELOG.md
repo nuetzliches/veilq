@@ -8,6 +8,12 @@ Notable changes per release. The format follows
 
 ### Added
 
+- Findings are released in a batch in the UI (ADR-0082): put them aside
+  with the box beside each, Ctrl+click or Shift+click for a range, or "All
+  n of this value", also on a still image. "Redact again" releases them in
+  one run, keeps a case each and proposes their rules one after the other.
+  Copy and Save wait until then. The single release stays a shortcut.
+
 - The report carries `review_notes` (ADR-0081): each review reason as a
   stable code with its values (counts, percentages, a type, a part, a
   place in a picture), beside the English sentences of `review_reasons`,

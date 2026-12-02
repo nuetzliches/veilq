@@ -265,6 +265,10 @@ export interface Explained {
   verdict: Verdict;
   /** A birth date beside a name lifted its confidence. */
   raised?: boolean;
+  /** Below its threshold, lifted into the findings by the learned decider. */
+  lifted?: boolean;
+  /** Named measures (ADR-0076): in a picture `box.x`, `box.y`, `box.w`, `box.h` in shares of it. */
+  measures?: Record<string, number>;
 }
 
 export interface Picture {

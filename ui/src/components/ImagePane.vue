@@ -17,6 +17,8 @@ const props = defineProps<{
   findings: Finding[];
   hovered: number | null;
   selected?: number | null;
+  /** Findings put aside to release together (ADR-0082): their boxes dashed. */
+  aside?: number[];
   anchor?: string;
   side: 'input' | 'output';
   page?: number;
@@ -174,7 +176,7 @@ const place = computed(() => {
         v-for="b in boxes"
         :key="b.i"
         class="box"
-        :class="{ hot: hovered === b.i, sel: selected === b.i }"
+        :class="{ hot: hovered === b.i, sel: selected === b.i, aside: aside?.includes(b.i) }"
         :style="b.style"
         :data-finding="b.i"
         :title="`${b.i + 1}. ${entityLabel(b.entity)}`"
@@ -251,6 +253,11 @@ img {
   inset: 0;
   background: rgb(0 0 0 / 45%);
   pointer-events: none;
+}
+/* A finding put aside as no personal data (ADR-0082). */
+.box.aside {
+  border-style: dashed;
+  opacity: 0.6;
 }
 .box.hot {
   box-shadow: 0 0 0 3px var(--accent);
