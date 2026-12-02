@@ -192,6 +192,49 @@
           "type": "object"
         }
       ]
+    },
+    "ReviewNote": {
+      "additionalProperties": false,
+      "description": "A review reason as a code and its values (ADR-0081). The values are\ncounts, percentages, an entity type, a part's name and a place in a\npicture; never a value read from the input.",
+      "properties": {
+        "code": {
+          "description": "What kind of reason, stable across versions: one of\n[`REVIEW_CODES`]. A reader that does not know a code shows the\nsentence of `review_reasons`.",
+          "enum": [
+            "boxes_only",
+            "decider_dropped",
+            "decider_lifted",
+            "decider_marked",
+            "faces_found",
+            "faces_left",
+            "handwriting",
+            "image_blanked",
+            "images_blanked",
+            "images_removed",
+            "mail_headers_removed",
+            "names_doubtful",
+            "names_late",
+            "names_late_streamed",
+            "ner_missing",
+            "pdf_as_images",
+            "printer_settings_kept",
+            "signatures_found",
+            "threshold_raised",
+            "threshold_raised_for",
+            "unverified",
+            "weak_lines"
+          ],
+          "type": "string"
+        },
+        "values": {
+          "additionalProperties": true,
+          "description": "What the sentence names, by key: `n`, `from`, `to`, `entity`,\n`part`, `rounds`, and `x`, `y`, `width`, `height`, `frame` for a\nplace in a picture.",
+          "type": "object"
+        }
+      },
+      "required": [
+        "code"
+      ],
+      "type": "object"
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -215,6 +258,13 @@
       "description": "What the run was for (ADR-0040): the purposes of its policy,\n`general` first. A coarse label, nothing about who ran it.",
       "items": {
         "type": "string"
+      },
+      "type": "array"
+    },
+    "review_notes": {
+      "description": "The same reasons as codes with their values, one per sentence of\n`review_reasons` and in its order (ADR-0081): what a user interface\nsays in its own language.",
+      "items": {
+        "$ref": "#/$defs/ReviewNote"
       },
       "type": "array"
     },

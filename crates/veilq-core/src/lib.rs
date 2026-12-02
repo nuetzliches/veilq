@@ -47,7 +47,7 @@ pub mod xml;
 pub use action::Action;
 pub use engine::{Area, Engine, Explain, Explained, Format, Reading, Redacted};
 pub use error::Error;
-pub use finding::{EntityType, Finding, Location, Report};
+pub use finding::{EntityType, Finding, Location, Reason, Report, ReviewNote};
 pub use outcome::Outcome;
 pub use policy::Policy;
 pub use pseudonym::PseudonymKey;

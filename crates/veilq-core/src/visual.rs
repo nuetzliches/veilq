@@ -40,7 +40,7 @@ use image::{
 
 use crate::Engine;
 use crate::Error;
-use crate::finding::{EntityType, Finding, Location};
+use crate::finding::{EntityType, Finding, Location, Reason};
 use crate::ocr::{Line, Ocr, Rect};
 use crate::office::Outcome;
 use crate::policy::LowConfidence;
@@ -105,10 +105,18 @@ fn at(r: &Rect, frame: Option<u64>) -> String {
 /// file: personal data in them may have been read as something else and
 /// not found (#52). A picture is not failed for it; a person looks.
 pub fn weak_reason(out: &mut Outcome) {
-    let Some(first) = out.weak_lines.first() else {
+    let Some(a) = out.weak_lines.first() else {
         return;
     };
-    let reason = match out.weak_lines.len() {
+    let r = Rect {
+        x: a.x,
+        y: a.y,
+        w: a.width,
+        h: a.height,
+    };
+    let first = at(&r, a.frame);
+    let n = out.weak_lines.len();
+    let text = match n {
         1 => format!(
             "OCR read a line with low confidence at {first} (handwriting, small or blurred text): personal data there may not have been found"
         ),
@@ -116,8 +124,24 @@ pub fn weak_reason(out: &mut Outcome) {
             "OCR read {n} lines with low confidence, the first at {first} (handwriting, small or blurred text): personal data there may not have been found"
         ),
     };
+    let reason = placed(Reason::new("weak_lines", text).with("n", n), &r, a.frame);
     out.review_reasons.push(reason);
     out.weak_lines.clear();
+}
+
+/// `reason` with the place in a picture it names: `x`, `y`, `width`,
+/// `height` in the picture's pixels, and `frame` (a GIF's frame or a PDF's
+/// page) where there is one (ADR-0081).
+fn placed(reason: Reason, r: &Rect, frame: Option<u64>) -> Reason {
+    let reason = reason
+        .with("x", r.x)
+        .with("y", r.y)
+        .with("width", r.w)
+        .with("height", r.h);
+    match frame {
+        Some(n) => reason.with("frame", n),
+        None => reason,
+    }
 }
 
 fn error(message: impl std::fmt::Display) -> Error {
@@ -527,7 +551,8 @@ fn faces(
     // report says so: what it held wrongly stays in sight.
     let (found, left) = detector.verify(&rgb, detector.find(&rgb)?)?;
     if left > 0 && !out.review_reasons.iter().any(|r| r == FACES_LEFT) {
-        out.review_reasons.push(FACES_LEFT.into());
+        out.review_reasons
+            .push(Reason::new("faces_left", FACES_LEFT));
     }
     let found = found
         .into_iter()
@@ -536,6 +561,7 @@ fn faces(
     let region = Region {
         entity: "FACE",
         detector: "face",
+        code: "faces_found",
         reason: FACES_FOUND,
     };
     Ok(regions(engine, &region, found, frame, out, kept))
@@ -563,6 +589,7 @@ fn signatures(
     let region = Region {
         entity: "SIGNATURE",
         detector: "signature",
+        code: "signatures_found",
         reason: SIGNATURES_FOUND,
     };
     Ok(regions(engine, &region, found, frame, out, kept))
@@ -572,8 +599,9 @@ fn signatures(
 struct Region {
     entity: &'static str,
     detector: &'static str,
-    /// The review reason of a picture in which one was found.
+    /// The review reason of a picture in which one was found, and its code.
     reason: &'static str,
+    code: &'static str,
 }
 
 /// `found` (boxes and confidences) reported as findings of `region`, at
@@ -615,14 +643,16 @@ fn regions(
     }
     if !filled.is_empty() {
         if !out.review_reasons.iter().any(|r| r == region.reason) {
-            out.review_reasons.push(region.reason.into());
+            out.review_reasons
+                .push(Reason::new(region.code, region.reason));
         }
         if matches!(
             engine.action_for_entity(&entity),
             crate::Action::Pseudonymize | crate::Action::Fake
         ) && !out.review_reasons.iter().any(|r| r == BOXES_ONLY)
         {
-            out.review_reasons.push(BOXES_ONLY.into());
+            out.review_reasons
+                .push(Reason::new("boxes_only", BOXES_ONLY));
         }
     }
     filled
@@ -1080,7 +1110,8 @@ fn settle(
         if lines.iter().any(|l| l.handwriting)
             && !out.review_reasons.iter().any(|r| r == HANDWRITING)
         {
-            out.review_reasons.push(HANDWRITING.into());
+            out.review_reasons
+                .push(Reason::new("handwriting", HANDWRITING));
         }
         // A line the edge cuts that could not be read holds no text to
         // detect in; it is filled whole below (ADR-0059).
@@ -1148,7 +1179,8 @@ fn settle(
                 crate::Action::Pseudonymize | crate::Action::Fake
             ) && !out.review_reasons.iter().any(|r| r == BOXES_ONLY)
             {
-                out.review_reasons.push(BOXES_ONLY.into());
+                out.review_reasons
+                    .push(Reason::new("boxes_only", BOXES_ONLY));
             }
             // A finding per box filled: a candidate read across lines (a
             // tab's label in a sidebar and a word at the page's far side)
@@ -1196,11 +1228,33 @@ fn settle(
                 1 => String::new(),
                 n => format!(" and {} more", n - 1),
             };
-            out.review_reasons.push(format!(
+            let text = format!(
                 "the picture was written unverified: after {ROUNDS} rounds OCR still found {} at {}{more}; that is filled too, but the picture was not read again",
                 found[0].entity.as_str(),
                 place(&found[0]),
-            ));
+            );
+            let mut reason = Reason::new("unverified", text)
+                .with("rounds", ROUNDS)
+                .with("entity", found[0].entity.as_str())
+                .with("n", found.len());
+            if let Location::Region {
+                frame,
+                x,
+                y,
+                width,
+                height,
+                ..
+            } = &found[0].location
+            {
+                let r = Rect {
+                    x: *x,
+                    y: *y,
+                    w: *width,
+                    h: *height,
+                };
+                reason = placed(reason, &r, *frame);
+            }
+            out.review_reasons.push(reason);
         }
     }
     let all: Vec<Rect> = filled.iter().chain(regions).copied().collect();
@@ -1305,7 +1359,13 @@ fn unread(
         }
         let low = if cut { LowConfidence::Box } else { low };
         match low {
-            LowConfidence::Review => out.weak_lines.push(at(&r, frame)),
+            LowConfidence::Review => out.weak_lines.push(crate::Area {
+                frame,
+                x: r.x,
+                y: r.y,
+                width: r.w,
+                height: r.h,
+            }),
             LowConfidence::Error => return Err(Error::Unread { at: at(&r, frame) }),
             LowConfidence::Box => {
                 out.findings.push(Finding {
@@ -1988,6 +2048,7 @@ mod tests {
         let region = Region {
             entity: "FACE",
             detector: "face",
+            code: "faces_found",
             reason: FACES_FOUND,
         };
         let mut out = outcome();
@@ -2035,16 +2096,22 @@ mod tests {
         let mut out = outcome();
         weak_reason(&mut out);
         assert!(out.review_reasons.is_empty(), "nothing read badly");
-        out.weak_lines = vec![
-            "130x20 at 0,0".into(),
-            "80x20 at 0,40 (frame or page 2)".into(),
-        ];
+        out.weak_lines = vec![area(None, 0, 0, 130, 20), area(Some(2), 0, 40, 80, 20)];
         weak_reason(&mut out);
         assert_eq!(
             out.review_reasons,
             vec![
                 "OCR read 2 lines with low confidence, the first at 130x20 at 0,0 (handwriting, small or blurred text): personal data there may not have been found"
             ]
+        );
+        // The note gives the first place in numbers: the UI frames it.
+        let note = serde_json::to_value(&out.review_reasons[0].note).unwrap();
+        assert_eq!(
+            note,
+            serde_json::json!({
+                "code": "weak_lines",
+                "values": {"n": 2, "x": 0, "y": 0, "width": 130, "height": 20}
+            })
         );
         assert!(out.weak_lines.is_empty());
     }
@@ -3036,7 +3103,7 @@ mod tests {
 
         let (r, out) = run(&engine(""));
         assert!(r.unwrap().is_empty());
-        assert_eq!(out.weak_lines, ["120x20 at 10,40"]);
+        assert_eq!(out.weak_lines, [area(None, 10, 40, 120, 20)]);
         assert!(out.findings.is_empty());
 
         for toml in [

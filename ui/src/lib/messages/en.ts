@@ -47,6 +47,59 @@ export const en = {
   'output.findingsTitle': 'Show what veilq found',
   'output.nothingFound': 'veilq found nothing to replace.',
   'output.review': 'Please check before passing it on.',
+  'review.show': 'Show',
+  'review.showTitle': 'Frames the place in the picture',
+  'review.inPart': '{part}: {text}',
+  'review.boxes_only':
+    'In a picture every replacement is a black box: a pseudonym or a stand-in cannot be written into pixels faithfully.',
+  'review.decider_dropped.one':
+    'The learned decider left 1 finding unfilled as likely no personal data, by the policy’s [decider] drop: check it under “not filled”.',
+  'review.decider_dropped':
+    'The learned decider left {n} findings unfilled as likely no personal data, by the policy’s [decider] drop: check them under “not filled”.',
+  'review.decider_lifted.one':
+    'The learned decider took 1 candidate below its threshold into the findings: check it.',
+  'review.decider_lifted':
+    'The learned decider took {n} candidates below their threshold into the findings: check them.',
+  'review.decider_marked.one':
+    'The learned decider marked 1 finding as likely no personal data; it is still filled: check it.',
+  'review.decider_marked':
+    'The learned decider marked {n} findings as likely no personal data; they are still filled: check them.',
+  'review.faces_found':
+    'Faces were found and filled black. The face detector can miss a face (in profile, small, covered, drawn): check the picture.',
+  'review.faces_left':
+    'Boxes the face detector found weakly were judged no face (an icon, a hand, a detail) and left unfilled: check the picture.',
+  'review.handwriting':
+    'Lines read badly were read again as handwriting, and what either reading found was filled. A word misread in both stays: check the handwriting.',
+  'review.image_blanked': '{part}: an image was blanked, not read (text recognition is not installed).',
+  'review.images_blanked.one': '1 embedded image was blanked, not read.',
+  'review.images_blanked': '{n} embedded images were blanked, not read.',
+  'review.images_removed.one': '1 image removed: veilq does not read an image behind a URL.',
+  'review.images_removed': '{n} images removed: veilq does not read an image behind a URL.',
+  'review.mail_headers_removed.one': '1 transport or client header (Received, X-…) was removed unread.',
+  'review.mail_headers_removed': '{n} transport or client headers (Received, X-…) were removed unread.',
+  'review.names_doubtful':
+    'A word read off a picture in lower case is one letter off a name of the file and was not filled: check whether it is that name.',
+  'review.names_late':
+    'A name found late in the file also stands earlier, where a second reading did not find it either: look for it.',
+  'review.names_late_streamed':
+    'A name found further on also stands earlier in the input, which was streamed and not read again: look for it there.',
+  'review.ner_missing':
+    'Name recognition (NER) did not run: names without a word that marks them (“Mr”, “Hello”, a column “name”) may be left. Install it under Settings → Models.',
+  'review.pdf_as_images':
+    'The PDF was rewritten as images of its pages: its text layer, links, forms, attachments and metadata are gone.',
+  'review.printer_settings_kept': '{part}: printer settings are kept as they are, unread.',
+  'review.signatures_found':
+    'Signatures were found and filled black. The signature detector can miss one (small, faint, crossing text) and take a watermark or a stamp for one: check the picture.',
+  'review.threshold_raised': 'The threshold was raised from {from} % to {to} % for this run.',
+  'review.threshold_raised_for': 'The threshold for {entity} was raised from {from} % to {to} % for this run.',
+  'review.unverified.one':
+    'The picture was written unverified: after {rounds} rounds text recognition still found a finding of type {entity}. It is filled too, but the picture was not read again.',
+  'review.unverified':
+    'The picture was written unverified: after {rounds} rounds text recognition still found a finding of type {entity} and {more} more. They are filled too, but the picture was not read again.',
+  'review.weak_lines.one':
+    'Text recognition read 1 line with low confidence (handwriting, small or blurred text): personal data there may not have been found.',
+  'review.weak_lines':
+    'Text recognition read {n} lines with low confidence (handwriting, small or blurred text): personal data there may not have been found. “Show” frames the first.',
   'output.noOutput': 'Not redacted.',
   'output.unsettled':
     'Each round of reading the blacked-out picture again found something new. Generating anyway fills that too, but the picture is not read again: look at it before you pass it on.',

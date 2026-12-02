@@ -119,6 +119,7 @@ pub fn mark(engine: &Engine, body: &str) -> Result<Marked, Error> {
         .collect();
     let without_images = IMAGE.replace_all(text, IMAGE_NOTE);
     let redacted = engine.redact_str(&without_images, Format::Markdown)?;
+    let reasons = redacted.report.reasons();
     let mut findings = redacted.report.findings;
     // An image's place is in the body as it came (its text findings are in
     // the body without its images).
@@ -143,12 +144,13 @@ pub fn mark(engine: &Engine, body: &str) -> Result<Marked, Error> {
             dropped: false,
         });
     }
-    let mut reasons = redacted.report.review_reasons;
+    let mut reasons = reasons;
     if !images.is_empty() {
-        reasons.push(format!(
+        let text = format!(
             "{} image(s) removed: veilq does not read an image behind a URL",
             images.len()
-        ));
+        );
+        reasons.push(crate::Reason::new("images_removed", text).with("n", images.len()));
     }
     let (state, new) = if findings.is_empty() {
         (State::Pass, text.to_owned())
@@ -162,8 +164,8 @@ pub fn mark(engine: &Engine, body: &str) -> Result<Marked, Error> {
     };
     let write = format!("veilq: {label} {}\n{new}", hash(&new));
     let mut report = Report::new(findings);
-    report.review_required = redacted.report.review_required || !reasons.is_empty();
-    report.review_reasons = reasons;
+    report.set_reasons(reasons);
+    report.review_required |= redacted.report.review_required;
     report.purposes = redacted.report.purposes.clone();
     Ok(Marked {
         state,

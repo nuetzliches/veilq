@@ -27,6 +27,8 @@ const props = defineProps<{
   drawing?: boolean;
   /** The area drawn on this picture, while it is offered as a mark. */
   drawn?: { x: number; y: number; width: number; height: number } | null;
+  /** A place a review reason names (ADR-0081): framed on the page or picture `frame` names. */
+  shown?: { frame?: number; x: number; y: number; width: number; height: number } | null;
 }>();
 const emit = defineEmits<{
   hover: [index: number | null];
@@ -132,6 +134,21 @@ const sketch = computed(() => {
     height: `${(a.height / s.h) * 100}%`,
   };
 });
+
+/** The place a review reason names, framed on this picture or page (ADR-0081). */
+const place = computed(() => {
+  const s = size.value;
+  const a = props.shown;
+  if (!s || !a || a.frame !== props.page) return null;
+  const [l, t, r, b] = [a.x / s.w, a.y / s.h, (a.x + a.width) / s.w, (a.y + a.height) / s.h].map((v) => `${v * 100}%`);
+  return {
+    frame: { left: l, top: t, width: `${(a.width / s.w) * 100}%`, height: `${(a.height / s.h) * 100}%` },
+    // The whole picture, with the place cut out of it.
+    dim: {
+      clipPath: `polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, ${l} ${t}, ${r} ${t}, ${r} ${b}, ${l} ${b}, ${l} ${t})`,
+    },
+  };
+});
 </script>
 
 <template>
@@ -149,6 +166,10 @@ const sketch = computed(() => {
     >
       <img :src="src" alt="" :style="imgStyle" draggable="false" @load="onLoad" />
       <span v-if="sketch" class="sketch" :style="sketch" />
+      <template v-if="place">
+        <span class="dim" :style="place.dim" />
+        <span class="shown" :style="place.frame" data-shown />
+      </template>
       <span
         v-for="b in boxes"
         :key="b.i"
@@ -178,6 +199,8 @@ const sketch = computed(() => {
   position: relative;
   display: inline-block;
   max-width: 100%;
+  /* The dimming around a shown place (ADR-0081) stays on the picture. */
+  overflow: clip;
 }
 img {
   display: block;
@@ -214,6 +237,19 @@ img {
   position: absolute;
   border: 2px dashed var(--accent);
   background: color-mix(in srgb, var(--accent) 18%, transparent);
+  pointer-events: none;
+}
+/* A place a review reason names (ADR-0081). */
+.shown {
+  position: absolute;
+  border: 2px dashed var(--warn-text);
+  pointer-events: none;
+}
+/* The rest of the picture dimmed around it: a small place is found at a glance. */
+.dim {
+  position: absolute;
+  inset: 0;
+  background: rgb(0 0 0 / 45%);
   pointer-events: none;
 }
 .box.hot {

@@ -16,11 +16,19 @@ export interface Finding {
   likely_false?: boolean;
 }
 
+/** A review reason as a code and its values (ADR-0081): counts, percentages, a type, a part, a place. */
+export interface ReviewNote {
+  code: string;
+  values?: Record<string, string | number>;
+}
+
 export interface Report {
   version: number;
   findings: Finding[];
   review_required: boolean;
   review_reasons?: string[];
+  /** The same reasons as codes with values, one per sentence and in its order (ADR-0081). */
+  review_notes?: ReviewNote[];
   /** Left unfilled by the policy's `[decider] drop` as likely no personal data (ADR-0078). */
   dropped?: Finding[];
 }

@@ -29,41 +29,43 @@ use crate::detect::Candidate;
 pub const HEAD_VERSION: u32 = 1;
 
 /// Said in the report's review reasons when the decider lifted candidates.
-pub fn lifted_reason(n: usize) -> String {
-    format!(
+pub fn lifted_reason(n: usize) -> crate::Reason {
+    let text = format!(
         "the learned decider lifted {n} candidate{} below {} threshold into the findings: check {}",
         if n == 1 { "" } else { "s" },
         if n == 1 { "its" } else { "their" },
         if n == 1 { "it" } else { "them" },
-    )
+    );
+    crate::Reason::new("decider_lifted", text).with("n", n)
 }
 
 /// Said in the report's review reasons when the decider marked findings
 /// as likely no personal data (#175).
-pub fn marked_reason(n: usize) -> String {
-    format!(
+pub fn marked_reason(n: usize) -> crate::Reason {
+    let text = format!(
         "the learned decider marked {n} finding{} as likely no personal data; {} still filled: check {}",
         if n == 1 { "" } else { "s" },
         if n == 1 { "it is" } else { "they are" },
         if n == 1 { "it" } else { "them" },
-    )
+    );
+    crate::Reason::new("decider_marked", text).with("n", n)
 }
 
 /// Said in the report's review reasons when findings were dropped (#175
 /// step 5): they are not filled.
-pub fn dropped_reason(n: usize) -> String {
-    format!(
+pub fn dropped_reason(n: usize) -> crate::Reason {
+    let text = format!(
         "the learned decider left {n} finding{} unfilled as likely no personal data, by the policy's `[decider] drop`: check {} under `dropped`",
         if n == 1 { "" } else { "s" },
         if n == 1 { "it" } else { "them" },
-    )
+    );
+    crate::Reason::new("decider_dropped", text).with("n", n)
 }
 
 /// Whether a review reason is [`marked_reason`]'s or [`dropped_reason`]'s:
 /// a container counts them over its parts once.
-pub(crate) fn is_doubt_reason(reason: &str) -> bool {
-    reason.starts_with("the learned decider marked ")
-        || reason.starts_with("the learned decider left ")
+pub(crate) fn is_doubt_reason(reason: &crate::Reason) -> bool {
+    matches!(reason.code(), "decider_marked" | "decider_dropped")
 }
 
 /// The head veilq brings that marks weak findings in pictures (#175):

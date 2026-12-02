@@ -8,6 +8,7 @@ import {
   type Mark,
   type Proposal,
   type Redaction,
+  type ReviewNote,
   type Rule,
   type Source,
 } from '@/api';
@@ -24,7 +25,7 @@ import SettingsPage from '@/components/SettingsPage.vue';
 import WelcomeDialog from '@/components/WelcomeDialog.vue';
 import { copyablePicture, copyIsOurs, pngBlob } from '@/lib/clipboard';
 import { locale, plural, t } from '@/lib/i18n';
-import { actionLabel, entityLabel, missingModels } from '@/lib/labels';
+import { actionLabel, entityLabel, missingModels, reviewPlace, reviewText } from '@/lib/labels';
 import { AREA_TYPES, byteSlice, MARK_TYPES, markable } from '@/lib/marks';
 import { pastedName } from '@/lib/paste';
 import { change, percent } from '@/lib/threshold';
@@ -37,6 +38,7 @@ import {
   pointIn,
   scrollFor,
   shownFindings,
+  shownIn,
   type ViewPoint,
   type Zoom,
   ZOOM_STEP,
@@ -129,6 +131,38 @@ const pdf = computed(() => {
   const r = result.value;
   return r?.input_pages && r.output_pages ? r : null;
 });
+
+/** A place a review reason names, framed in both panes (ADR-0081). */
+const shownPlace = ref<Area | null>(null);
+
+/** Whether the panes show the place `note` names: on a still image, or on a PDF page they show. */
+function showable(note?: ReviewNote): boolean {
+  const a = reviewPlace(note);
+  if (!a) return false;
+  if (image.value) return image.value.media_type !== 'image/gif' && a.frame === undefined;
+  if (pdf.value) return a.frame !== undefined && a.frame <= (pdf.value.output_pages?.length ?? 0);
+  return false;
+}
+
+/**
+ * Frames the place `note` names and scrolls both panes to it, at the picture's own size when they
+ * fit it to the pane: a line read badly is often a few pixels high, too small to see fitted.
+ */
+async function showPlace(note?: ReviewNote) {
+  const place = reviewPlace(note);
+  // A second click on the same reason takes the frame and the dimming away.
+  if (JSON.stringify(place) === JSON.stringify(shownPlace.value)) {
+    shownPlace.value = null;
+    return;
+  }
+  shownPlace.value = place;
+  if (zoom.value === 'fit' || zoom.value < 1) zoom.value = 1;
+  await nextTick();
+  for (const el of [inputBody.value, outputBody.value]) {
+    const p = el && shownIn(el);
+    if (el && p) linked.scrollTo(el, p.x - el.clientWidth / 2, p.y - el.clientHeight / 2);
+  }
+}
 /** The input shows something: a "New" button clears it. */
 const filled = computed(() => !editing.value || !!text.value || !!error.value);
 /** Models a failure or a review reason asks for. */
@@ -298,6 +332,7 @@ async function run(source: Source, name: string | null, unverified = false, expl
   result.value = null;
   hovered.value = null;
   selected.value = null;
+  shownPlace.value = null;
   // Another source starts at its own size and at the policy's threshold; the same one again keeps both.
   if (lastRun.value?.source !== source) {
     zoom.value = 'fit';
@@ -917,6 +952,7 @@ onBeforeUnmount(() => {
             :findings="findings"
             :hovered="hovered"
             :selected="selected"
+            :shown="shownPlace"
             @hover="hovered = $event"
             @select="selectIn('input', $event)"
             :zoom="paneZoom"
@@ -934,6 +970,7 @@ onBeforeUnmount(() => {
               :findings="findings"
               :hovered="hovered"
               :selected="selected"
+              :shown="shownPlace"
               @hover="hovered = $event"
               @select="selectIn('input', $event)"
               :zoom="paneZoom"
@@ -1105,7 +1142,17 @@ onBeforeUnmount(() => {
           <p v-else-if="ruleNote" class="markbar hint">{{ ruleNote }}</p>
           <div v-if="result?.report.review_required" class="review" role="status">
             <strong>{{ t('output.review') }}</strong>
-            <span v-for="(r, i) in result.report.review_reasons ?? []" :key="i">{{ r }}</span>
+            <span v-for="(r, i) in result.report.review_reasons ?? []" :key="i">
+              {{ reviewText(r, result.report.review_notes?.[i]) }}
+              <button
+                v-if="showable(result.report.review_notes?.[i])"
+                class="small link"
+                :title="t('review.showTitle')"
+                @click="showPlace(result.report.review_notes?.[i])"
+              >
+                {{ t('review.show') }}
+              </button>
+            </span>
           </div>
           <div v-if="error" class="failure">
             <strong>{{ t('output.noOutput') }}</strong>
@@ -1144,6 +1191,7 @@ onBeforeUnmount(() => {
               :findings="findings"
               :hovered="hovered"
               :selected="selected"
+              :shown="shownPlace"
               :drawing="drawing && areaOutput && !gifOutput"
               :drawn="drawnArea && drawnArea.frame === undefined ? drawnArea : null"
               @hover="hovered = $event"
@@ -1164,6 +1212,7 @@ onBeforeUnmount(() => {
                 :findings="findings"
                 :hovered="hovered"
                 :selected="selected"
+                :shown="shownPlace"
                 :drawing="drawing"
                 :drawn="drawnArea?.frame === i + 1 ? drawnArea : null"
                 @hover="hovered = $event"

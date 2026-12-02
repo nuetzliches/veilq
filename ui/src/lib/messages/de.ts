@@ -47,6 +47,59 @@ export const de: Record<MessageKey, string> = {
   'output.findingsTitle': 'Zeigen, was veilq gefunden hat',
   'output.nothingFound': 'veilq hat nichts zu ersetzen gefunden.',
   'output.review': 'Bitte prüfen, bevor Sie es weitergeben.',
+  'review.show': 'Zeigen',
+  'review.showTitle': 'Rahmt die Stelle im Bild ein',
+  'review.inPart': '{part}: {text}',
+  'review.boxes_only':
+    'In einem Bild wird jede Ersetzung zum schwarzen Kasten: ein Pseudonym oder ein Platzhalter lässt sich nicht getreu in Pixel schreiben.',
+  'review.decider_dropped.one':
+    'Der gelernte Entscheider hat 1 Fund als wohl nicht personenbezogen ungeschwärzt gelassen (Policy: [decider] drop): bitte unter „nicht geschwärzt“ prüfen.',
+  'review.decider_dropped':
+    'Der gelernte Entscheider hat {n} Funde als wohl nicht personenbezogen ungeschwärzt gelassen (Policy: [decider] drop): bitte unter „nicht geschwärzt“ prüfen.',
+  'review.decider_lifted.one':
+    'Der gelernte Entscheider hat 1 Kandidaten unter seiner Schwelle als Fund aufgenommen: bitte prüfen.',
+  'review.decider_lifted':
+    'Der gelernte Entscheider hat {n} Kandidaten unter ihrer Schwelle als Funde aufgenommen: bitte prüfen.',
+  'review.decider_marked.one':
+    'Der gelernte Entscheider hält 1 Fund für wohl nicht personenbezogen; er ist trotzdem geschwärzt: bitte prüfen.',
+  'review.decider_marked':
+    'Der gelernte Entscheider hält {n} Funde für wohl nicht personenbezogen; sie sind trotzdem geschwärzt: bitte prüfen.',
+  'review.faces_found':
+    'Gesichter wurden gefunden und geschwärzt. Die Gesichtserkennung kann ein Gesicht übersehen (im Profil, klein, verdeckt, gezeichnet): bitte das Bild prüfen.',
+  'review.faces_left':
+    'Schwach erkannte Kästen hat die Gesichtsprüfung als kein Gesicht eingestuft (ein Symbol, eine Hand, ein Detail) und nicht geschwärzt: bitte das Bild prüfen.',
+  'review.handwriting':
+    'Schlecht gelesene Zeilen wurden noch einmal als Handschrift gelesen, und was eine der beiden Lesungen fand, ist geschwärzt. Ein in beiden falsch gelesenes Wort bleibt: bitte die Handschrift prüfen.',
+  'review.image_blanked': '{part}: ein Bild wurde geleert, nicht gelesen (die Texterkennung ist nicht installiert).',
+  'review.images_blanked.one': '1 eingebettetes Bild wurde geleert, nicht gelesen.',
+  'review.images_blanked': '{n} eingebettete Bilder wurden geleert, nicht gelesen.',
+  'review.images_removed.one': '1 Bild entfernt: veilq liest kein Bild hinter einer URL.',
+  'review.images_removed': '{n} Bilder entfernt: veilq liest kein Bild hinter einer URL.',
+  'review.mail_headers_removed.one': '1 Transport- oder Client-Kopfzeile (Received, X-…) wurde ungelesen entfernt.',
+  'review.mail_headers_removed': '{n} Transport- oder Client-Kopfzeilen (Received, X-…) wurden ungelesen entfernt.',
+  'review.names_doubtful':
+    'Ein aus einem Bild klein gelesenes Wort weicht um einen Buchstaben von einem Namen der Datei ab und wurde nicht geschwärzt: bitte prüfen, ob es dieser Name ist.',
+  'review.names_late':
+    'Ein spät in der Datei gefundener Name steht auch weiter vorn, wo ihn auch eine zweite Lesung nicht fand: bitte danach suchen.',
+  'review.names_late_streamed':
+    'Ein weiter hinten gefundener Name steht auch weiter vorn in der Eingabe, die am Stück gelesen und nicht noch einmal gelesen wurde: bitte dort danach suchen.',
+  'review.ner_missing':
+    'Die Namenserkennung (NER) lief nicht: Namen ohne ein Wort, das sie kennzeichnet („Frau“, „Hallo“, eine Spalte „Name“), können stehen bleiben. Unter Einstellungen → Modelle installieren.',
+  'review.pdf_as_images':
+    'Das PDF wurde als Bilder seiner Seiten neu geschrieben: Textebene, Links, Formulare, Anhänge und Metadaten sind entfernt.',
+  'review.printer_settings_kept': '{part}: Druckereinstellungen bleiben unverändert und ungelesen.',
+  'review.signatures_found':
+    'Unterschriften wurden gefunden und geschwärzt. Die Unterschriftenerkennung kann eine übersehen (klein, blass, über Text) und ein Wasserzeichen oder einen Stempel für eine halten: bitte das Bild prüfen.',
+  'review.threshold_raised': 'Die Schwelle wurde für diesen Lauf von {from} % auf {to} % angehoben.',
+  'review.threshold_raised_for': 'Die Schwelle für {entity} wurde für diesen Lauf von {from} % auf {to} % angehoben.',
+  'review.unverified.one':
+    'Das Bild wurde ungeprüft geschrieben: nach {rounds} Runden fand die Texterkennung noch einen Fund vom Typ {entity}. Er ist auch geschwärzt, aber das Bild wurde nicht noch einmal gelesen.',
+  'review.unverified':
+    'Das Bild wurde ungeprüft geschrieben: nach {rounds} Runden fand die Texterkennung noch einen Fund vom Typ {entity} und {more} weitere. Sie sind auch geschwärzt, aber das Bild wurde nicht noch einmal gelesen.',
+  'review.weak_lines.one':
+    'Die Texterkennung hat 1 Zeile unsicher gelesen (Handschrift, kleine oder unscharfe Schrift): personenbezogene Daten darin wurden vielleicht nicht gefunden.',
+  'review.weak_lines':
+    'Die Texterkennung hat {n} Zeilen unsicher gelesen (Handschrift, kleine oder unscharfe Schrift): personenbezogene Daten darin wurden vielleicht nicht gefunden. „Zeigen“ rahmt die erste ein.',
   'output.noOutput': 'Nicht geschwärzt.',
   'output.unsettled':
     'Jede Runde, die das geschwärzte Bild erneut las, fand noch etwas Neues. „Trotzdem erzeugen“ schwärzt auch das, liest das Bild aber nicht noch einmal: sehen Sie es sich an, bevor Sie es weitergeben.',

@@ -120,7 +120,7 @@ pub fn redact(
         output: Vec::new(),
         findings: Vec::new(),
         mapping: Vec::new(),
-        review_reasons: vec![IMAGE_ONLY.into()],
+        review_reasons: vec![crate::Reason::new("pdf_as_images", IMAGE_ONLY)],
         weak_lines: Vec::new(),
         removed_headers: 0,
     };
