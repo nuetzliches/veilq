@@ -31,6 +31,10 @@ Notable changes per release. The format follows
 
 ### Fixed
 
+- A name across the cells of a picture's row is none (ADR-0083): a row of
+  shortcut labels read as one name is no longer filled, and its words do
+  not become names of the file. Each cell is still read on its own.
+  `scan --explain` lists such a find with the verdict "across cells".
 - A box in a picture grows up and down only over a hand's sparse ink
   (ADR-0080): a name in a headline set on a photo, or a label under an
   icon, no longer gets a box twice its line's height that covers the line

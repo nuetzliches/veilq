@@ -165,6 +165,7 @@ export const en = {
   'verdict.role_words': 'only role words',
   'verdict.account': 'a system account',
   'verdict.placeholder': 'a placeholder',
+  'verdict.cells': 'across the cells of a row',
 
   'where.span': 'line {line}, column {column}',
   'where.cell': 'row {row}, column {column}',

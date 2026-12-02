@@ -1493,7 +1493,22 @@ impl Engine {
             regex::Regex::new(r"\\?<[A-Z][A-Z0-9_]*\\?>|\[[A-Z][A-Z0-9_]*:[0-9a-f]{8}\]")
                 .expect("a valid regex")
         });
-        let found = self.detector.candidates(text, context, source)?;
+        let mut found = self.detector.candidates(text, context, source)?;
+        // In a picture's page, a name across the cells of a row is two
+        // values, not one (ADR-0083): a row of labels read as one name. It
+        // is decided nowhere and learns no name of the file; each cell is
+        // read as a line of its own. Other types stay: a street and its town
+        // stand in two cells of one row.
+        let across: Vec<Candidate> = if source == Source::Ocr {
+            let (across, within) = found.into_iter().partition(|c| {
+                c.entity.as_str() == "PERSON"
+                    && text[c.start..c.end].contains(crate::detect::CELL_GAP)
+            });
+            found = within;
+            across
+        } else {
+            Vec::new()
+        };
         let decide = |names: Option<&crate::names::Names>| {
             let mut all = found.clone();
             if let Some(n) = names {
@@ -1575,7 +1590,17 @@ impl Engine {
             }
         }
         if let Some(explain) = &self.explain {
-            explain.record(text, context, &decisions, pass);
+            // The candidates across cells, said so, in the explanation only.
+            let mut all = decisions.clone();
+            all.extend(across.into_iter().map(|c| crate::detect::Decision {
+                threshold: self.threshold(&c.entity),
+                candidate: c,
+                verdict: Verdict::Cells,
+                raised: false,
+                features: Vec::new(),
+                lifted: false,
+            }));
+            explain.record(text, context, &all, pass);
         }
         Ok(decisions)
     }
@@ -2624,6 +2649,32 @@ mod tests {
         assert!(e.findings(text, "").unwrap().is_empty());
         let found = e.findings("Kunde MEIER", "").unwrap();
         assert_eq!(found.len(), 1);
+    }
+
+    #[test]
+    fn a_find_across_the_cells_of_a_pictures_row_is_none_and_learns_no_name() {
+        // A picture's page joins the cells of a row with two spaces: a row
+        // of shortcut labels under their icons. A name never spans two
+        // cells (ADR-0083); each cell is read as a line of its own.
+        let policy = Policy::parse(
+            "version = 1\n[[patterns]]\nname = \"two\"\nentity = \"PERSON\"\nregex = '\\p{Lu}\\p{Ll}+\\s+\\p{Lu}\\p{Ll}+'\nconfidence = 0.9\n[[patterns]]\nname = \"town\"\nentity = \"ADDRESS\"\nregex = 'Ahornweg 4\\s+\\d{5} Lindhagen'\nconfidence = 0.9\n",
+        )
+        .unwrap();
+        let e = Engine::new(&policy, None, b"s", None).unwrap();
+        let page = "Planwerk  Tavon  Kartei";
+        assert!(e.ocr_findings(page, "").unwrap().is_empty());
+        // A street and its town in two cells of a row stay one address.
+        let address = e.ocr_findings("Ahornweg 4  31456 Lindhagen", "").unwrap();
+        assert_eq!(address.len(), 1);
+        assert_eq!(address[0].entity.as_str(), "ADDRESS");
+        // Nothing learned: the labels are not names of the file.
+        assert!(e.ocr_findings("Tavon", "").unwrap().is_empty());
+        // Within one cell, and in text that is no picture's, it stands.
+        assert_eq!(
+            e.ocr_findings("Lena Hoffmann  Kartei", "").unwrap().len(),
+            1
+        );
+        assert_eq!(e.findings("Planwerk  Tavon", "").unwrap().len(), 1);
     }
 
     #[test]

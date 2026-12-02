@@ -96,7 +96,14 @@ pub enum Verdict {
     Account,
     /// Inside one of veilq's own placeholders.
     Placeholder,
+    /// Across the cells of a row of a picture's page (ADR-0083): two
+    /// values, read again cell by cell.
+    Cells,
 }
+
+/// How a picture's page joins the cells of a row (`visual::page`): OCR
+/// joins the words of one line with one space.
+pub(crate) const CELL_GAP: &str = "  ";
 
 /// A candidate, the policy's verdict on it and the threshold it was held
 /// to; `raised` when a birth date beside a name lifted its confidence.
