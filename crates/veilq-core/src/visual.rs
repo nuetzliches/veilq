@@ -1224,7 +1224,10 @@ fn set_aside(out: &mut Outcome, aside: Vec<(Rect, Finding)>, filled: &[Rect]) {
 /// loops and tails reach past the line's box that OCR found, and the rows
 /// of them left unfilled showed part of the value (#59). Printed text has
 /// background at its box's edges and keeps its box. At most half the box's
-/// height each way, and never past an empty row.
+/// height each way, never past an empty row, and never past a row more
+/// than half of which is ink: that is an icon above a label or the photo
+/// behind a headline, no hand's tail, and growing into it covered the line
+/// above (ADR-0080).
 fn to_ink(img: &image::RgbImage, r: Rect) -> Rect {
     let (w, h) = img.dimensions();
     let (x0, x1) = (r.x.min(w), r.right().min(w));
@@ -1245,7 +1248,12 @@ fn to_ink(img: &image::RgbImage, r: Rect) -> Rect {
     else {
         return r;
     };
-    let ink = |y: u32| (x0..x1).any(|x| crate::ocr::is_ink(*img.get_pixel(x, y), image::Rgb(bg)));
+    let ink = |y: u32| {
+        let n = (x0..x1)
+            .filter(|&x| crate::ocr::is_ink(*img.get_pixel(x, y), image::Rgb(bg)))
+            .count();
+        n > 0 && 2 * n <= (x1 - x0) as usize
+    };
     let limit = r.h / 2;
     let mut top = r.y;
     while top > 0 && r.y - top < limit && ink(top) {
@@ -2499,6 +2507,33 @@ mod tests {
         // Printed text with background at its edges keeps its box.
         let clear = Rect { y: 10, h: 8, ..r };
         assert_eq!(to_ink(&img, clear), clear);
+    }
+
+    #[test]
+    fn a_box_beside_an_icon_or_on_a_photo_keeps_its_height() {
+        // A label under an icon that reaches into its top rows, and a
+        // headline set on a photo: their rows are full of colour, no hand's
+        // tail. The box stays the line's.
+        let mut img = image::RgbImage::from_pixel(100, 60, image::Rgb([32, 32, 32]));
+        for y in 0..21 {
+            for x in 20..60 {
+                img.put_pixel(x, y, image::Rgb([220, 90, 40]));
+            }
+        }
+        let label = Rect {
+            x: 15,
+            y: 20,
+            w: 50,
+            h: 12,
+        };
+        assert_eq!(to_ink(&img, label), label);
+        let mut photo = image::RgbImage::new(100, 60);
+        for (x, y, p) in photo.enumerate_pixels_mut() {
+            let v = ((x * 37 + y * 91) % 200) as u8;
+            *p = image::Rgb([v, v / 2 + 40, 255 - v]);
+        }
+        let headline = Rect { y: 24, ..label };
+        assert_eq!(to_ink(&photo, headline), headline);
     }
 
     #[test]

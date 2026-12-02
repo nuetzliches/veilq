@@ -6,6 +6,13 @@ Notable changes per release. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- A box in a picture grows up and down only over a hand's sparse ink
+  (ADR-0080): a name in a headline set on a photo, or a label under an
+  icon, no longer gets a box twice its line's height that covers the line
+  above or reaches into the icon.
+
 ## [0.10.0] - 2026-11-29
 
 ### Added

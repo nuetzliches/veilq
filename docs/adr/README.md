@@ -119,3 +119,4 @@ keep it to about a page.
 | [0077](0077-the-learned-decider-marks-weak-findings-in-pictures.md) | The learned decider marks weak findings in pictures | Accepted |
 | [0078](0078-marked-findings-may-be-dropped-per-class-by-the-policy.md) | Marked findings may be dropped per class, by the policy | Accepted |
 | [0079](0079-onnx-runtime-comes-from-microsofts-wheels-on-pypi.md) | ONNX Runtime comes from Microsoft's wheels on PyPI | Accepted |
+| [0080](0080-a-box-grows-only-over-a-hands-sparse-ink.md) | A box grows only over a hand's sparse ink | Accepted |
