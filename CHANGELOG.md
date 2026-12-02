@@ -8,6 +8,14 @@ Notable changes per release. The format follows
 
 ### Added
 
+- The corpus draws a news portal's start page (#161, #175), the profile
+  `de/png/portal`: shortcut labels side by side under their icons, a
+  product's model named like a person, a noun that means a person at a
+  headline's start, a word after a hyphen, a button beside a source line
+  and a results list of surnames. The gate holds it at what main reaches
+  over the held-out seeds (recall 1.0, precision 0.5): 7 to 9 false names
+  per page, left for a structural fix. Detection is unchanged.
+
 - Findings are released in a batch in the UI (ADR-0082): put them aside
   with the box beside each, Ctrl+click or Shift+click for a range, or "All
   n of this value", also on a still image. "Redact again" releases them in
