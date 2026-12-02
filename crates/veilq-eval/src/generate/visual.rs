@@ -889,6 +889,101 @@ pub(super) fn headlines_png(r: &mut Rng) -> (Vec<u8>, Vec<Truth>) {
     (png(&c.img), c.truth)
 }
 
+/// Shortcuts of a browser's start page: made-up app names under their
+/// icons, one of them a given name (an assistant named like a person).
+const SHORTCUTS: &[&str] = &["Planwerk", "Lumio", "Merle", "Tavon", "Kartei", "Ostpost"];
+
+/// The start page of a news portal (#161, #175): a row of shortcuts whose
+/// labels stand side by side under their icons, a product's tile whose
+/// model is named like a person (`Henrik | Senfgelb`), headlines
+/// with a noun that means a person at a line's start and the person's name
+/// on the next line, a word after a hyphen (`Casting-Zoff`), a weather tile
+/// with a button (`Zur Vorschau`) beside a source line, and a results list
+/// of surnames with given names. Only the persons are personal data.
+pub(super) fn portal_png(r: &mut Rng) -> (Vec<u8>, Vec<Truth>) {
+    let (p, q, s, t, u) = (
+        Person::de(r),
+        Person::de(r),
+        Person::de(r),
+        Person::de(r),
+        Person::de(r),
+    );
+    let mut c = Canvas::new(1280, 430, [32, 30, 44]);
+    let white = [246, 246, 246];
+    let grey = [168, 168, 178];
+    // The shortcuts: an icon each, its label under it.
+    for (i, label) in SHORTCUTS.iter().enumerate() {
+        let x = 300 + 84 * i as u32;
+        let hue = [
+            [70, 130, 200],
+            [60, 170, 110],
+            [200, 90, 60],
+            [150, 90, 190],
+        ][i % 4];
+        c.rect(x + 18, 14, 34, 34, [60, 60, 72]);
+        c.rect(x + 25, 21, 20, 20, hue);
+        c.lit(x as f32 + 10.0, 54.0, 12.0, label, white);
+    }
+    let size = 18.0;
+    let gap = 25.0;
+    // A product's tile.
+    c.rect(20, 100, 290, 200, [250, 250, 250]);
+    c.lit(32.0, 316.0, 12.0, "Moebelhaus Kranz", grey);
+    c.lit(32.0, 340.0, size, "Kranz Leder-Relaxsessel", white);
+    c.lit(
+        32.0,
+        340.0 + gap,
+        size,
+        "Henrik | Senfgelb | Maße (cm):",
+        white,
+    );
+    c.lit(32.0, 340.0 + 2.0 * gap, size, "B: 71 H: 104 T: 88", white);
+    // A headline whose first word means a person, the person on the next line.
+    c.lit(340.0, 100.0, 12.0, "Börsenblick · 40 Min.", grey);
+    c.lit(340.0, 124.0, size, "Gründer der Kesselhaus-Gruppe:", white);
+    let end = c.pii("PERSON", 340.0, 124.0 + gap, size, &p.name(), white);
+    c.lit(end, 124.0 + gap, size, " ist tot – legendär", white);
+    c.lit(340.0, 200.0, 12.0, "Tagesecho · 2 Std.", grey);
+    c.lit(340.0, 224.0, size, "Plagiatsvorwürfe: Bioethikerin", white);
+    let end = c.pii("PERSON", 340.0, 224.0 + gap, size, &q.name(), white);
+    c.lit(end, 224.0 + gap, size, " verliert Titel", white);
+    // A word after a hyphen, a person further on.
+    c.lit(340.0, 300.0, 12.0, "Stadtkurier · 22 Std.", grey);
+    c.lit(340.0, 324.0, size, "Casting-Zoff bei „Die große", white);
+    c.lit(
+        340.0,
+        324.0 + gap,
+        size,
+        "Kochshow“: Jetzt greift sogar",
+        white,
+    );
+    let end = c.pii("PERSON", 340.0, 324.0 + 2.0 * gap, size, &s.name(), white);
+    c.lit(end, 324.0 + 2.0 * gap, size, " ein", white);
+    // A weather tile with its button.
+    c.rect(760, 100, 230, 200, [52, 92, 170]);
+    c.lit(776.0, 112.0, 14.0, "Nordhafen", white);
+    c.lit(776.0, 150.0, 30.0, "4 °C", white);
+    c.lit(776.0, 200.0, 12.0, "Daten von Kreiswetter", white);
+    c.rect(870, 262, 104, 24, [40, 70, 140]);
+    c.lit(880.0, 266.0, 12.0, "Zur Vorschau", white);
+    // A results list: surname, given name.
+    c.lit(1010.0, 100.0, 14.0, "Radsport · Etappen", white);
+    for (i, who) in [&t, &u].iter().enumerate() {
+        let y = 136.0 + 64.0 * i as f32;
+        c.lit(1010.0, y, 13.0, &format!("Etappe {} · Finale", 7 + i), grey);
+        let end = c.lit(1010.0, y + 20.0, 13.0, "Sieger ", white);
+        c.pii(
+            "PERSON",
+            end,
+            y + 20.0,
+            13.0,
+            &format!("{}, {}", who.last, who.first),
+            white,
+        );
+    }
+    (png(&c.img), c.truth)
+}
+
 /// A word processor with its formatting marks shown (#161): a tab whose
 /// label the window cuts short (`Brandtmeier, Jon..`), a line whose spaces
 /// are drawn as `·`, and a table whose holder's cell wraps over two lines

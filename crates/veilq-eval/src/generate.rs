@@ -1291,6 +1291,15 @@ pub fn corpus(seed: u64) -> Vec<Doc> {
         content,
         truth,
     });
+    // A news portal's start page (#161, #175): the classes of false names
+    // a real one showed, from a stream of its own.
+    let mut r = Rng::new(seed ^ 0x9047_7000_0000_0000);
+    let (content, truth) = visual::portal_png(&mut r);
+    docs.push(Doc {
+        path: "de/png/portal-1.png".to_owned(),
+        content,
+        truth,
+    });
     // Settings windows in a dark theme, a line cut by the bottom edge
     // (ADR-0072), from a stream of its own.
     let mut r = Rng::new(seed ^ 0x5E77_7000_0000_0000);

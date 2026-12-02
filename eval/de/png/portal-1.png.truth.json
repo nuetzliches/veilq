@@ -1,0 +1,61 @@
+{
+  "version": 1,
+  "seed": 1,
+  "findings": [
+    {
+      "entity": "PERSON",
+      "location": {
+        "kind": "region",
+        "x": 341,
+        "y": 153,
+        "width": 73,
+        "height": 11
+      },
+      "value": "Moritz Haas"
+    },
+    {
+      "entity": "PERSON",
+      "location": {
+        "kind": "region",
+        "x": 340,
+        "y": 253,
+        "width": 75,
+        "height": 11
+      },
+      "value": "Clara Albers"
+    },
+    {
+      "entity": "PERSON",
+      "location": {
+        "kind": "region",
+        "x": 341,
+        "y": 378,
+        "width": 72,
+        "height": 11
+      },
+      "value": "Hanna Kern"
+    },
+    {
+      "entity": "PERSON",
+      "location": {
+        "kind": "region",
+        "x": 1041,
+        "y": 158,
+        "width": 62,
+        "height": 10
+      },
+      "value": "Lorenz, Emilia"
+    },
+    {
+      "entity": "PERSON",
+      "location": {
+        "kind": "region",
+        "x": 1041,
+        "y": 222,
+        "width": 72,
+        "height": 10
+      },
+      "value": "Hoffmann, Lena"
+    }
+  ]
+}
