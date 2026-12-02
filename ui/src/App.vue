@@ -26,7 +26,8 @@ import WelcomeDialog from '@/components/WelcomeDialog.vue';
 import { copyablePicture, copyIsOurs, pngBlob } from '@/lib/clipboard';
 import { locale, plural, t } from '@/lib/i18n';
 import { actionLabel, entityLabel, missingModels, reviewPlace, reviewText } from '@/lib/labels';
-import { AREA_TYPES, byteSlice, MARK_TYPES, markable } from '@/lib/marks';
+import { AREA_TYPES, MARK_TYPES, markable } from '@/lib/marks';
+import { findingValues, releaseMark, sameAs, toggle } from '@/lib/batch';
 import { pastedName } from '@/lib/paste';
 import { change, percent } from '@/lib/threshold';
 import {
@@ -332,6 +333,8 @@ async function run(source: Source, name: string | null, unverified = false, expl
   result.value = null;
   hovered.value = null;
   selected.value = null;
+  aside.value = [];
+  lastAside.value = null;
   shownPlace.value = null;
   // Another source starts at its own size and at the policy's threshold; the same one again keeps both.
   if (lastRun.value?.source !== source) {
@@ -341,6 +344,7 @@ async function run(source: Source, name: string | null, unverified = false, expl
     marks.value = [];
     markNote.value = null;
     drawing.value = false;
+    queued.value = [];
     proposal.value = null;
     ruleNote.value = null;
   }
@@ -416,19 +420,29 @@ function onOutputSelect() {
  * a case; that it could not be kept is said, the mark acts all the same.
  */
 async function addMark(mark: Mark) {
-  if (!lastRun.value) return;
+  await addMarks([mark]);
+}
+
+/**
+ * Marks applied together (ADR-0082): one run with all of them, a case each, and their rules
+ * proposed one after the other.
+ */
+async function addMarks(list: Mark[]) {
+  if (!lastRun.value || !list.length) return;
   const source = lastRun.value.source;
-  marks.value = [...marks.value, mark];
+  marks.value = [...marks.value, ...list];
   selection.value = null;
   drawnArea.value = null;
   window.getSelection()?.removeAllRanges();
   markNote.value = null;
-  const kept = api.addCase(source, mark, threshold.value ?? undefined);
+  const kept = Promise.all(list.map((m) => api.addCase(source, m, threshold.value ?? undefined)));
   runAgain();
-  void offerRule(source, mark);
+  void offerRules(source, list);
   try {
     const added = await kept;
-    markNote.value = [added.excerpt ? t('marks.kept') : t('marks.keptNoExcerpt'), added.twin ? t('marks.twin') : '']
+    const excerpt = added.every((a) => a.excerpt);
+    const twin = added.some((a) => a.twin);
+    markNote.value = [excerpt ? t('marks.kept') : t('marks.keptNoExcerpt'), twin ? t('marks.twin') : '']
       .filter(Boolean)
       .join(' ');
   } catch (e) {
@@ -445,21 +459,55 @@ const chosenRule = ref(0);
 /** What became of the proposal: saved, copied, or why not. */
 const ruleNote = ref<string | null>(null);
 
-/** A mark proposes its rules: on text from its value, on an area from what OCR read inside it (#114). */
-async function offerRule(source: Source, mark: Mark) {
+/** The proposals of a batch's further marks, shown one after the other as each is closed (ADR-0082). */
+const queued = ref<{ proposal: Proposal; from: string }[]>([]);
+
+/**
+ * Marks propose their rules: on text from the value, on an area from what OCR read inside it
+ * (#114). Of several marks, the first proposal shows and the rest wait in `queued`.
+ */
+async function offerRules(source: Source, list: Mark[]) {
   proposal.value = null;
+  queued.value = [];
   ruleNote.value = null;
   chosenRule.value = 0;
-  const area = mark.kind === 'missed_area' || mark.kind === 'extra_area';
-  try {
-    const p = await api.propose(source, mark, threshold.value ?? undefined);
-    proposedFrom.value = area ? (p.read ?? '') : mark.value.trim();
-    proposal.value = p.rules.length ? p : null;
-    if (area && p.read === undefined) ruleNote.value = t('rules.nothingRead');
-  } catch {
-    // No proposal is no fault of the mark: it acts all the same.
+  const offers = await Promise.all(
+    list.map(async (mark) => {
+      const area = mark.kind === 'missed_area' || mark.kind === 'extra_area';
+      try {
+        const p = await api.propose(source, mark, threshold.value ?? undefined);
+        if (list.length === 1 && area && p.read === undefined) ruleNote.value = t('rules.nothingRead');
+        return p.rules.length ? { proposal: p, from: area ? (p.read ?? '') : mark.value.trim() } : null;
+      } catch {
+        // No proposal is no fault of the mark: it acts all the same.
+        return null;
+      }
+    }),
+  );
+  // A value released twice proposes its rules once.
+  const seen = new Set<string>();
+  const found = offers.filter((o): o is { proposal: Proposal; from: string } => {
+    if (!o || seen.has(o.from.toLowerCase())) return false;
+    seen.add(o.from.toLowerCase());
+    return true;
+  });
+  const [first, ...rest] = found;
+  queued.value = rest;
+  if (first) {
+    proposedFrom.value = first.from;
+    proposal.value = first.proposal;
   }
 }
+
+// A proposal closed or adopted makes room for the next of the batch.
+watch(proposal, (p) => {
+  if (p || !queued.value.length) return;
+  const [next, ...rest] = queued.value;
+  queued.value = rest;
+  chosenRule.value = 0;
+  proposedFrom.value = next!.from;
+  proposal.value = next!.proposal;
+});
 
 const proposed = computed(() => proposal.value?.rules[chosenRule.value] ?? null);
 
@@ -579,29 +627,73 @@ const releasable = computed(() =>
   ),
 );
 
-/** Room around a released box: OCR reads it a pixel or two off the next time. */
-const RELEASE_MARGIN = 3;
-
+/**
+ * Finding `i` released at once, the shortcut while nothing is put aside; with findings put aside,
+ * it joins them (ADR-0082).
+ */
 function release(i: number) {
-  const r = result.value;
-  const f = findings.value[i];
-  if (!r || !f) return;
-  const l = f.location;
-  if (l.kind === 'region') {
-    const x = Math.max(0, l.x - RELEASE_MARGIN);
-    const y = Math.max(0, l.y - RELEASE_MARGIN);
-    const area: Area = {
-      x,
-      y,
-      width: l.width + (l.x - x) + RELEASE_MARGIN,
-      height: l.height + (l.y - y) + RELEASE_MARGIN,
-    };
-    if (l.frame !== undefined) area.frame = l.frame;
-    void addMark({ kind: 'extra_area', area, entity: f.entity });
+  if (aside.value.length) {
+    putAside(i);
     return;
   }
-  const span = r.input_spans[i];
-  if (span) void addMark({ kind: 'extra', value: byteSlice(r.input, span).trim(), entity: f.entity });
+  const r = result.value;
+  const f = findings.value[i];
+  const mark = r && f && releaseMark(r, f, i);
+  if (mark) void addMark(mark);
+}
+
+/** Findings put aside as no personal data, applied together by "Redact again" (ADR-0082). */
+const aside = ref<number[]>([]);
+/** The finding last put aside or taken back: a Shift click puts aside the range from it. */
+const lastAside = ref<number | null>(null);
+
+/** A still image's size in pixels: what the explanation's boxes are shares of. */
+const pictureSize = ref<{ w: number; h: number } | null>(null);
+watch(
+  () => (image.value && image.value.media_type !== 'image/gif' ? image.value.input_base64 : null),
+  (data) => {
+    pictureSize.value = null;
+    if (!data || !image.value) return;
+    const img = new Image();
+    img.onload = () => (pictureSize.value = { w: img.naturalWidth, h: img.naturalHeight });
+    img.src = `data:${image.value.media_type};base64,${data}`;
+  },
+  { immediate: true },
+);
+
+/** Per finding, the value it stands for where the page knows it, to put aside every finding of it. */
+const values = computed(() => (result.value ? findingValues(result.value, findings.value, pictureSize.value) : []));
+/** Per finding, the releasable findings of its value, itself among them. */
+const same = computed(() => findings.value.map((_, i) => sameAs(values.value, i).filter((j) => releasable.value[j])));
+
+function putAside(i: number, shift = false) {
+  aside.value = toggle(aside.value, i, releasable.value, { from: lastAside.value, shift });
+  lastAside.value = i;
+}
+
+/** Every releasable finding of the value of finding `i` put aside. */
+function putAsideSame(i: number) {
+  aside.value = [...new Set([...aside.value, ...(same.value[i] ?? [i])])].sort((a, b) => a - b);
+  lastAside.value = i;
+}
+
+/** The findings put aside released in one run. */
+function releaseAside() {
+  const r = result.value;
+  if (!r || busy.value) return;
+  const list = aside.value.flatMap((i) => {
+    const f = findings.value[i];
+    const m = f && releaseMark(r, f, i);
+    return m ? [m] : [];
+  });
+  aside.value = [];
+  lastAside.value = null;
+  void addMarks(list);
+}
+
+function discardAside() {
+  aside.value = [];
+  lastAside.value = null;
 }
 
 /** The findings the learned decider left unfilled by the policy (ADR-0078). */
@@ -755,7 +847,8 @@ const copyable = computed(() => {
 
 async function copyOutput() {
   const r = result.value;
-  if (!r || !copyable.value) return;
+  // Findings put aside are not applied yet: the output shown is not the one wanted (ADR-0082).
+  if (!r || !copyable.value || aside.value.length) return;
   try {
     if (copyable.value === 'picture') {
       // A promise in the item keeps the click's permission while the PNG is made.
@@ -800,7 +893,7 @@ function redactedName(): string {
 }
 
 function downloadOutput() {
-  if (!result.value) return;
+  if (!result.value || aside.value.length) return;
   const name = redactedName();
   const data = result.value.output_base64;
   const blob = data
@@ -953,6 +1046,7 @@ onBeforeUnmount(() => {
             :hovered="hovered"
             :selected="selected"
             :shown="shownPlace"
+            :aside="aside"
             @hover="hovered = $event"
             @select="selectIn('input', $event)"
             :zoom="paneZoom"
@@ -971,6 +1065,7 @@ onBeforeUnmount(() => {
               :hovered="hovered"
               :selected="selected"
               :shown="shownPlace"
+              :aside="aside"
               @hover="hovered = $event"
               @select="selectIn('input', $event)"
               :zoom="paneZoom"
@@ -1192,6 +1287,7 @@ onBeforeUnmount(() => {
               :hovered="hovered"
               :selected="selected"
               :shown="shownPlace"
+              :aside="aside"
               :drawing="drawing && areaOutput && !gifOutput"
               :drawn="drawnArea && drawnArea.frame === undefined ? drawnArea : null"
               @hover="hovered = $event"
@@ -1213,6 +1309,7 @@ onBeforeUnmount(() => {
                 :hovered="hovered"
                 :selected="selected"
                 :shown="shownPlace"
+                :aside="aside"
                 :drawing="drawing"
                 :drawn="drawnArea?.frame === i + 1 ? drawnArea : null"
                 @hover="hovered = $event"
@@ -1258,10 +1355,19 @@ onBeforeUnmount(() => {
           </button>
           <span v-if="markNote" class="faint mark-note">{{ markNote }}</span>
           <span class="spacer" />
-          <button v-if="copyable" class="primary" :title="t('output.copyTitle')" @click="copyOutput">
+          <span v-if="aside.length" class="faint">{{ t('batch.locked') }}</span>
+          <button
+            v-if="copyable"
+            class="primary"
+            :disabled="aside.length > 0"
+            :title="t('output.copyTitle')"
+            @click="copyOutput"
+          >
             {{ copied ? t('output.copied') : t('output.copy') }}
           </button>
-          <button :class="{ primary: !copyable }" @click="downloadOutput">{{ t('output.save') }}</button>
+          <button :class="{ primary: !copyable }" :disabled="aside.length > 0" @click="downloadOutput">
+            {{ t('output.save') }}
+          </button>
         </footer>
       </section>
     </main>
@@ -1275,6 +1381,8 @@ onBeforeUnmount(() => {
       :readings="explained ? (result?.explain ?? null) : null"
       :busy="busy"
       :releasable="releasable"
+      :aside="aside"
+      :same="same"
       :dropped="dropped"
       :fillable="fillable"
       @hover="hovered = $event"
@@ -1282,6 +1390,10 @@ onBeforeUnmount(() => {
       @close="panel = false"
       @explain="runExplained"
       @release="release"
+      @put-aside="putAside"
+      @put-aside-same="putAsideSame"
+      @release-aside="releaseAside"
+      @discard-aside="discardAside"
       @fill="fill"
     />
 
