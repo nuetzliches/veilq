@@ -31,6 +31,10 @@ Notable changes per release. The format follows
 
 ### Fixed
 
+- A town's qualifier in parentheses belongs to the address (ADR-0084):
+  `Halle (Saale)`, `Lindau (Kreis Spreetal)`. Every German pattern that
+  ends with postcode and town fills it with the address; before, it stayed
+  visible beside the black box.
 - A name across the cells of a picture's row is none (ADR-0083): a row of
   shortcut labels read as one name is no longer filled, and its words do
   not become names of the file. Each cell is still read on its own.
