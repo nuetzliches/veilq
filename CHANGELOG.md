@@ -31,6 +31,11 @@ Notable changes per release. The format follows
 
 ### Fixed
 
+- A number after its word is a customer number (ADR-0085): after
+  `Kundennummer`, `Mandanten-Nr.`, `Vertragsnummer` or `Ihre Nummer für
+  mich`, a value of four digits or more is filled as `CUSTOMER_NUMBER`,
+  whose number it is unsaid: when in doubt, filled. The corpus gets the
+  subjects of a mail inbox with such numbers (`de/text/inbox-1.txt`).
 - A town's qualifier in parentheses belongs to the address (ADR-0084):
   `Halle (Saale)`, `Lindau (Kreis Spreetal)`. Every German pattern that
   ends with postcode and town fills it with the address; before, it stayed

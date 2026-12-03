@@ -1,0 +1,89 @@
+{
+  "version": 1,
+  "findings": [
+    {
+      "entity": "CUSTOMER_NUMBER",
+      "location": {
+        "kind": "span",
+        "start": 44,
+        "end": 51,
+        "line": 1,
+        "column": 44
+      },
+      "confidence": 0.75,
+      "detector": "pattern:de.customer-number"
+    },
+    {
+      "entity": "CUSTOMER_NUMBER",
+      "location": {
+        "kind": "span",
+        "start": 136,
+        "end": 144,
+        "line": 3,
+        "column": 33
+      },
+      "confidence": 0.75,
+      "detector": "pattern:de.customer-number"
+    },
+    {
+      "entity": "PERSON",
+      "location": {
+        "kind": "span",
+        "start": 167,
+        "end": 176,
+        "line": 3,
+        "column": 64
+      },
+      "confidence": 0.85,
+      "detector": "pattern:de.name-salutation"
+    },
+    {
+      "entity": "CUSTOMER_NUMBER",
+      "location": {
+        "kind": "span",
+        "start": 209,
+        "end": 216,
+        "line": 4,
+        "column": 33
+      },
+      "confidence": 0.75,
+      "detector": "pattern:de.customer-number"
+    },
+    {
+      "entity": "CUSTOMER_NUMBER",
+      "location": {
+        "kind": "span",
+        "start": 336,
+        "end": 345,
+        "line": 6,
+        "column": 34
+      },
+      "confidence": 0.75,
+      "detector": "pattern:de.customer-number"
+    },
+    {
+      "entity": "PERSON",
+      "location": {
+        "kind": "span",
+        "start": 356,
+        "end": 367,
+        "line": 6,
+        "column": 54
+      },
+      "confidence": 0.85,
+      "detector": "pattern:de.name-salutation"
+    }
+  ],
+  "review_required": true,
+  "review_reasons": [
+    "NER did not run: names without a word that marks them (`Frau`, `Hallo`, a column `name`) may be left; `veilq models fetch ner`"
+  ],
+  "review_notes": [
+    {
+      "code": "ner_missing"
+    }
+  ],
+  "purposes": [
+    "general"
+  ]
+}

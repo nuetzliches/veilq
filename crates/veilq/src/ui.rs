@@ -1583,7 +1583,7 @@ mod tests {
         };
         let source = serde_json::json!({
             "kind": "text",
-            "text": "Kundennummer KD-48213, früher Kundennummer KD-77120.\nDie Unterlagen liegen bis Ende des Monats im Raum KG-30551."
+            "text": "Kundenkennung KD-48213, früher Kundenkennung KD-77120.\nDie Unterlagen liegen bis Ende des Monats im Raum KG-30551."
         });
         let mark =
             serde_json::json!({ "kind": "missed", "value": "KD-48213", "entity": "ACCOUNT_ID" });
@@ -1601,7 +1601,7 @@ mod tests {
             .map(|p| p["document"]["gained"].as_u64().unwrap())
             .collect();
         assert_eq!(gained, [1, 2, 3], "{body}");
-        assert_eq!(rules[1]["rule"]["word"], "Kundennummer");
+        assert_eq!(rules[1]["rule"]["word"], "Kundenkennung");
         assert_eq!(rules[2]["rule"]["regex"], r"\b\p{Lu}{2}\-\d{5}\b");
 
         // A box released: never this value, or a threshold above its
