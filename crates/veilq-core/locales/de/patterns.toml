@@ -265,6 +265,22 @@ regex = '\b\d{2}-?\d{7}-?\d-?\d\b'
 confidence = 0.4
 context = { words = ["mahn", "vollstreckungsbescheid", "aktenzeichen", "geschäftsnummer", "az"], boost = 0.4, window = 48 }
 
+# A number a word names as someone's or a case's: `Kundennummer: 4829163`,
+# `Mandanten-Nr. KD-55102`, `Ihre Nummer für mich 4829163`. Whose it is the
+# text does not say, so it is filled when in doubt (fail closed). The value
+# has four digits or more, maybe letters and a hyphen before them. The word
+# is part of the pattern, as in `file-number-label`: a compound ending in
+# `nummer` or `nr` (`Vertragsnummer`, `Kd.-Nr.`) or a possessive before
+# `Nummer`. `Nummer` alone is no such word: a number with a failed checksum
+# after it stays (`lookalikes_stay`), and without its word no candidate
+# claims the span of a longer IBAN read by OCR. A phone or an IBAN after
+# such a word is longer and keeps its kind.
+[[patterns]]
+name = "customer-number"
+entity = "CUSTOMER_NUMBER"
+regex = '(?i:\b(?:(?:ihre|ihr|meine|mein|unsere|unser|deine|dein|eure|euer)\s+(?:nummer|nr\b\.?)(?:\s+für\s+(?:mich|uns|sie|dich|euch))?|\p{L}{2,}[.\-]{0,2}(?:nummer|nr\b\.?)))[ \t]*[:#]?[ \t]*(?P<pii>(?:\p{L}{1,4}-?)?\d{4,}(?:[-/]\d+)*)\b'
+confidence = 0.75
+
 # A name a screen cut short in a cell or a tab: a surname, its comma, maybe
 # the start of the given name, and the dots of the cut (`Albers,…`,
 # `Albers, M ...`). Nothing else around it says it is a name, so it stays

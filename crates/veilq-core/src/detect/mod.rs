@@ -1230,6 +1230,47 @@ mod tests {
     }
 
     #[test]
+    fn a_number_after_its_word_is_a_customer_number() {
+        // A number a word names as someone's or a case's: filled when in
+        // doubt (fail closed), whose it is the text does not say.
+        for (text, value) in [
+            ("Kundennummer: 4829163", "4829163"),
+            ("AW: Ihre Nummer für mich 4829163", "4829163"),
+            ("Mandantennummer KD-55102 (bitte angeben)", "KD-55102"),
+            ("Vertragsnummer 7712-0045", "7712-0045"),
+            ("unsere Referenznummer M77341 vom Montag", "M77341"),
+            ("Kd.-Nr. 300418", "300418"),
+        ] {
+            assert!(
+                found(text, "CUSTOMER_NUMBER", value),
+                "{text}: {:?}",
+                findings(text, "")
+            );
+        }
+        // No digit, no word for a number, a date or a year: nothing.
+        for text in [
+            "Kundennummer folgt",
+            "Termin am 17.06.2026 um 10 Uhr",
+            "Seit 2019 im Haus, Zimmer 4410",
+            "Ihre Nummer ist 12",
+        ] {
+            assert!(
+                !findings(text, "")
+                    .iter()
+                    .any(|(e, _)| e == "CUSTOMER_NUMBER"),
+                "{text}: {:?}",
+                findings(text, "")
+            );
+        }
+        // A number of a kind veilq knows better keeps its kind.
+        assert!(found(
+            "Telefonnummer 0421 5550173",
+            "PHONE_NUMBER",
+            "0421 5550173"
+        ));
+    }
+
+    #[test]
     fn the_hand_rules_report_as_features_whatever_the_verdict() {
         let d = Detector::new(&Policy::default()).unwrap();
         let text =

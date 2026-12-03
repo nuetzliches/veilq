@@ -729,6 +729,42 @@ fn memo_de(r: &mut Rng) -> (String, Vec<Truth>) {
     t.finish()
 }
 
+/// The subjects of a mail inbox in a case file: numbers a word names as
+/// someone's or a case's (`Ihre Nummer für mich`, `Kundennummer`), whose
+/// owner the subject does not say, beside dates, amounts and a year that
+/// are none. The numbers and the persons are personal data.
+fn inbox_de(r: &mut Rng) -> (String, Vec<Truth>) {
+    let (p, q) = (Person::de(r), Person::de(r));
+    let x = Lookalikes::new(r);
+    let mut t = Text::default();
+    t.lit(&format!("{} 09:14  AW: Ihre Nummer für mich ", x.date))
+        .pii("CUSTOMER_NUMBER", &r.digits(7))
+        .lit("\n");
+    t.lit(&format!(
+        "{} 11:02  Rückruf zur Email vom {}\n",
+        x.date, x.date
+    ));
+    t.lit("12.03.2026 15:40  Kundennummer: ")
+        .pii("CUSTOMER_NUMBER", &format!("KD-{}", r.digits(5)))
+        .lit(" / Unterlagen von Frau ")
+        .pii("PERSON", &p.name())
+        .lit("\n");
+    t.lit("04.02.2026 08:55  Mandanten-Nr. ")
+        .pii("CUSTOMER_NUMBER", &format!("M{}", r.digits(6)))
+        .lit(" – Vergleich über 1.250,00 €\n");
+    t.lit("21.01.2026 10:30  Unser Angebot für 2026, Raum 4410\n");
+    t.lit("19.01.2026 16:12  Vertragsnummer ")
+        // Not starting with 0: that would be a phone's area code.
+        .pii(
+            "CUSTOMER_NUMBER",
+            &format!("{}{}-{}", 1 + r.below(9), r.digits(3), r.digits(4)),
+        )
+        .lit(" bei Herrn ")
+        .pii("PERSON", &q.name())
+        .lit("\n");
+    t.finish()
+}
+
 /// A ticket of an IT support desk (#161): product and brand names,
 /// a system account's path, package tags after an `@`, a domain, a menu's
 /// words, a first person's absence, and the output of an earlier redaction.
@@ -1335,6 +1371,7 @@ pub fn corpus(seed: u64) -> Vec<Doc> {
             application_de,
         ),
         ("de/text/parties-1.txt", 0x9A27_7000_0000_0000, parties_de),
+        ("de/text/inbox-1.txt", 0x1B0C_7000_0000_0000, inbox_de),
     ] {
         let mut r = Rng::new(seed ^ salt);
         let (content, truth) = make(&mut r);
