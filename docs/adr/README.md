@@ -123,3 +123,4 @@ keep it to about a page.
 | [0081](0081-a-review-reason-carries-a-code-and-its-values.md) | A review reason carries a code and its values | Accepted |
 | [0082](0082-findings-are-released-in-a-batch-by-one-explicit-run.md) | Findings are released in a batch, by one explicit run | Accepted |
 | [0083](0083-a-name-across-the-cells-of-a-pictures-row-is-none.md) | A name across the cells of a picture's row is none | Accepted |
+| [0084](0084-a-towns-qualifier-in-parentheses-belongs-to-the-address.md) | A town's qualifier in parentheses belongs to the address | Accepted |

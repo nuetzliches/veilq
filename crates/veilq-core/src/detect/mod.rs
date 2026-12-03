@@ -1435,6 +1435,73 @@ mod tests {
     }
 
     #[test]
+    fn a_towns_qualifier_in_parentheses_is_part_of_the_address() {
+        // `Halle (Saale)`: a town's official name may carry a river, a
+        // region or a district in parentheses. Left out, it stays visible
+        // beside the filled address and tells where the person lives.
+        let d = Detector::new(&Policy::default()).unwrap();
+        let read = |text: &str, source| -> Vec<String> {
+            d.findings(text, "", source)
+                .unwrap()
+                .into_iter()
+                .filter(|c| c.entity.as_str() == "ADDRESS")
+                .map(|c| text[c.start..c.end].to_owned())
+                .collect()
+        };
+        for (text, value, source) in [
+            // address
+            (
+                "Anschrift: Kelterweg 8, 36251 Ebersfeld (Wetterau)",
+                "Kelterweg 8, 36251 Ebersfeld (Wetterau)",
+                Source::Text,
+            ),
+            // address-postcode, a qualifier of two words
+            (
+                "Mandantin  Am Anger 7, 15938 Lindau (Kreis Spreetal)  Status",
+                "Am Anger 7, 15938 Lindau (Kreis Spreetal)",
+                Source::Ocr,
+            ),
+            // address-postcode-lower, an abbreviated qualifier
+            (
+                "B  indenstralle 12, 28195 Kornheim (Westf.)",
+                "indenstralle 12, 28195 Kornheim (Westf.)",
+                Source::Ocr,
+            ),
+            // address-postcode-lower-words
+            (
+                "wohnt am lindenweg 12, 28195 Kornheim (Saale)",
+                "am lindenweg 12, 28195 Kornheim (Saale)",
+                Source::Text,
+            ),
+            // address-lines
+            (
+                "Auf der Höhe 9\n15938 Lindau (Spree)\n",
+                "Auf der Höhe 9\n15938 Lindau (Spree)",
+                Source::Text,
+            ),
+            // address-glued
+            (
+                "Lindenweg12, 28195 Kornheim (Saale)",
+                "Lindenweg12, 28195 Kornheim (Saale)",
+                Source::Ocr,
+            ),
+            // address-lines-glued
+            (
+                "Am Anger7\n15938 Lindau (Spree)",
+                "Am Anger7\n15938 Lindau (Spree)",
+                Source::Ocr,
+            ),
+        ] {
+            assert_eq!(read(text, source), [value], "{text}");
+        }
+        // A parenthesis that does not follow the town stays out.
+        assert_eq!(
+            read("Kelterweg 8, 36251 Ebersfeld, (siehe oben)", Source::Text),
+            ["Kelterweg 8, 36251 Ebersfeld"]
+        );
+    }
+
+    #[test]
     fn a_possessive_and_one_word_in_a_sentence_is_no_name() {
         // NER takes `Ihre Nachricht` for a person, and the names of the file
         // (ADR-0047) would then fill `Ihre` and `Nachricht` everywhere.
