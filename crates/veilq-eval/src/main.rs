@@ -291,7 +291,7 @@ fn run(cli: Cli) -> anyhow::Result<bool> {
             }
             for ((label, d), result) in runs.iter().zip(results) {
                 let (eval, findings) = result?;
-                let failures = check::judge(&eval, findings, &gate);
+                let failures = check::judge(&eval, &gate);
                 if json {
                     println!(
                         "{}",
@@ -340,7 +340,7 @@ fn print_table(label: &str, eval: &check::Evaluation, findings: usize, list: usi
         t.recall(),
         t.typed,
         t.false_positives,
-        eval.precision(findings)
+        eval.precision()
     );
     // The last three columns (#175): the findings the learned decider
     // marked, and recall and precision were they dropped.

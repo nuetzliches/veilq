@@ -25,6 +25,9 @@ pub struct Stat {
     pub truth: usize,
     pub covered: usize,
     pub typed: usize,
+    /// Truths at least one finding touches: what the findings that are not
+    /// false stand for, each truth once however many boxes lie on it.
+    pub hit: usize,
     pub false_positives: usize,
 }
 
@@ -59,6 +62,8 @@ pub struct ProfileStat {
     pub truth: usize,
     pub covered: usize,
     pub findings: usize,
+    /// Truths at least one finding touches (see [`Stat::hit`]).
+    pub hit: usize,
     pub false_positives: usize,
     /// Findings the learned decider marked as likely no personal data
     /// (#175).
@@ -66,6 +71,7 @@ pub struct ProfileStat {
     /// Truths still covered, and findings still false, were the marked
     /// findings dropped.
     pub covered_if_dropped: usize,
+    pub hit_if_dropped: usize,
     pub false_if_dropped: usize,
 }
 
@@ -81,12 +87,7 @@ impl ProfileStat {
 
     /// [`precision`](Self::precision) were the marked findings dropped.
     pub fn precision_if_dropped(&self) -> f64 {
-        let findings = self.findings - self.marked;
-        if findings == 0 {
-            1.0
-        } else {
-            1.0 - self.false_if_dropped as f64 / findings as f64
-        }
+        precision(self.false_if_dropped, self.hit_if_dropped)
     }
 
     pub fn recall(&self) -> f64 {
@@ -98,11 +99,7 @@ impl ProfileStat {
     }
 
     pub fn precision(&self) -> f64 {
-        if self.findings == 0 {
-            1.0
-        } else {
-            1.0 - self.false_positives as f64 / self.findings as f64
-        }
+        precision(self.false_positives, self.hit)
     }
 
     /// False findings per document.
@@ -159,17 +156,27 @@ impl Evaluation {
             truth: a.truth + s.truth,
             covered: a.covered + s.covered,
             typed: a.typed + s.typed,
+            hit: a.hit + s.hit,
             false_positives: a.false_positives + s.false_positives,
         })
     }
 
-    /// Findings that overlap a truth over all findings.
-    pub fn precision(&self, findings: usize) -> f64 {
-        if findings == 0 {
-            1.0
-        } else {
-            1.0 - self.total().false_positives as f64 / findings as f64
-        }
+    /// See [`precision`].
+    pub fn precision(&self) -> f64 {
+        let t = self.total();
+        precision(t.false_positives, t.hit)
+    }
+}
+
+/// The share of right among the right and the wrong (ADR-0087): each truth
+/// a finding touches counts once however many boxes lie on it, each false
+/// finding counts. A box that only doubles a right one changes nothing.
+pub fn precision(false_positives: usize, hit: usize) -> f64 {
+    let all = false_positives + hit;
+    if all == 0 {
+        1.0
+    } else {
+        1.0 - false_positives as f64 / all as f64
     }
 }
 
@@ -570,9 +577,11 @@ pub fn evaluate(
         p.truth += stats.values().map(|s| s.truth).sum::<usize>();
         p.covered += covered;
         p.findings += found.len();
+        p.hit += stats.values().map(|s| s.hit).sum::<usize>();
         p.false_positives += falses.len();
         p.marked += found.len() - kept.len();
         p.covered_if_dropped += if_dropped.values().map(|s| s.covered).sum::<usize>();
+        p.hit_if_dropped += if_dropped.values().map(|s| s.hit).sum::<usize>();
         p.false_if_dropped += falses_if_dropped.len();
         eval.misses.extend(misses);
         eval.false_positives.extend(falses);
@@ -582,6 +591,7 @@ pub fn evaluate(
                 a.truth += s.truth;
                 a.covered += s.covered;
                 a.typed += s.typed;
+                a.hit += s.hit;
                 a.false_positives += s.false_positives;
             }
         }
@@ -639,6 +649,9 @@ impl Document<'_> {
                     .filter(|(p, _, _)| *p == at)
                     .collect();
                 let boxes: Vec<Bounds> = here.iter().map(|(_, b, _)| *b).collect();
+                if boxes.iter().any(|b| intersects(*b, tb)) {
+                    stat.hit += 1;
+                }
                 let share = covered_share(tb, &boxes);
                 if share >= COVER {
                     stat.covered += 1;
@@ -666,6 +679,9 @@ impl Document<'_> {
                 .map(|((_, r), f)| (r.0, r.1, f.entity.as_str()))
                 .collect();
             here.sort();
+            if here.iter().any(|(fs, fe, _)| *fs < e && *fe > s) {
+                stat.hit += 1;
+            }
             let mut at = s;
             for (fs, fe, _) in &here {
                 if *fs <= at && *fe > at {
@@ -786,7 +802,7 @@ pub fn value_at(content: &str, format: Format, location: &Location) -> String {
 }
 
 /// The gate's verdict: one line per failure, empty when it passes.
-pub fn judge(eval: &Evaluation, findings: usize, gate: &Gate) -> Vec<String> {
+pub fn judge(eval: &Evaluation, gate: &Gate) -> Vec<String> {
     let mut failures = Vec::new();
     for (entity, stat) in &eval.per_entity {
         let min = gate
@@ -799,7 +815,7 @@ pub fn judge(eval: &Evaluation, findings: usize, gate: &Gate) -> Vec<String> {
             failures.push(format!("recall {entity} {:.3} < {min}", stat.recall()));
         }
     }
-    let precision = eval.precision(findings);
+    let precision = eval.precision();
     if precision < gate.precision.min {
         failures.push(format!("precision {precision:.3} < {}", gate.precision.min));
     }
@@ -850,11 +866,67 @@ mod tests {
                 truth: 2,
                 covered: 2,
                 findings: 4,
+                hit: 2,
                 false_positives: 2,
                 ..ProfileStat::default()
             },
         );
-        let failures = judge(&eval, 4, &gate);
+        let failures = judge(&eval, &gate);
         assert_eq!(failures, vec!["precision of de/png/news 0.500 < 0.9"]);
+    }
+
+    #[test]
+    fn precision_counts_a_truth_once_however_many_boxes_lie_on_it() {
+        // One name filled by three boxes (its given name, its surname, the
+        // whole), one false box: one value right, one wrong.
+        let region = |x, w| Location::Region {
+            part: None,
+            frame: None,
+            x,
+            y: 0,
+            width: w,
+            height: 20,
+        };
+        let truth = TruthFile {
+            version: 1,
+            seed: 1,
+            findings: vec![crate::generate::Truth {
+                entity: veilq_core::EntityType::new("PERSON").unwrap(),
+                location: region(0, 100),
+                value: None,
+            }],
+        };
+        let found = |x, w| veilq_core::Finding {
+            entity: veilq_core::EntityType::new("PERSON").unwrap(),
+            location: region(x, w),
+            confidence: 0.9,
+            detector: "ner".into(),
+            pseudonym: None,
+            likely_false: false,
+            dropped: false,
+        };
+        let doc = Document {
+            name: "de/png/news-1.png",
+            truth: &truth,
+            content: "",
+            format: Format::Png,
+            json_document: false,
+        };
+        let (stats, _, falses) =
+            doc.score(&[found(0, 40), found(50, 50), found(0, 100), found(400, 30)]);
+        let p = ProfileStat {
+            files: 1,
+            truth: 1,
+            covered: 1,
+            findings: 4,
+            hit: stats["PERSON"].hit,
+            false_positives: falses.len(),
+            ..ProfileStat::default()
+        };
+        assert_eq!((p.hit, p.false_positives), (1, 1));
+        assert_eq!(p.precision(), 0.5);
+        // A box on no truth at all is false whatever lies beside it.
+        let (stats, _, falses) = doc.score(&[found(400, 30)]);
+        assert_eq!((stats["PERSON"].hit, falses.len()), (0, 1));
     }
 }

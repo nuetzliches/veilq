@@ -15,20 +15,22 @@ min = 0.97
 
 # Profiles measured apart (#161, ADR-0070): left out of the totals above,
 # each held at what main reached on the corpus and the held-out seeds
-# 7001 to 7005 when it was added, scan and redaction alike. They measure
+# 7001 to 7005 when it was added, scan and redaction alike. Precision
+# counts each truth once since ADR-0087: the floors of desk, headlines,
+# portal, settings and ui moved to main's lowest with it. They measure
 # what veilq does badly today; a change may raise a floor, never lower it.
 #
 # The record view of an application: the entries of a side bar under
 # `Gläubiger` read as a column of names (9 to 12 false findings).
 [profiles."de/png/desk"]
 recall = 1.0
-precision = 0.5
+precision = 0.4
 
 # Headline tiles: a genitive at a line's end unfound on some seeds,
 # `Fahrzeugbesitzer` taken for a name.
 [profiles."de/png/headlines"]
 recall = 0.66
-precision = 0.8
+precision = 0.66
 
 # A news portal's start page (#161, #175): a product's model named like a
 # person, a noun that means a person at a headline's start, a word after a
@@ -36,13 +38,13 @@ precision = 0.8
 # shortcut labels read as one name are gone (ADR-0083).
 [profiles."de/png/portal"]
 recall = 1.0
-precision = 0.6
+precision = 0.45
 
 # Settings windows in a dark theme (ADR-0072): the word before the cut
 # phone owner's name taken for a name of the file.
 [profiles."de/png/settings"]
 recall = 1.0
-precision = 0.8
+precision = 0.75
 
 # Screenshots of app windows drawn with spread (ADR-0075, #169): a brand
 # or a menu entry taken for a name and repeated by the file's names, and
@@ -50,4 +52,4 @@ precision = 0.8
 # per seed).
 [profiles."de/png/ui"]
 recall = 1.0
-precision = 0.66
+precision = 0.65

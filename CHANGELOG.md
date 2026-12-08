@@ -6,6 +6,13 @@ Notable changes per release. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- `veilq-eval check` counts precision per truth, not per box (ADR-0087):
+  `1 − false / (false + hit)`, each truth a finding touches once. A box
+  that only doubles a right one no longer counts. The gates' precision
+  floors move to what main reaches with it over the held-out seeds.
+
 ### Added
 
 - The corpus draws a news portal's start page (#161, #175), the profile
