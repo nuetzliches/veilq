@@ -664,20 +664,14 @@ impl Engine {
         {
             let mut bytes = Vec::new();
             std::io::Read::read_to_end(&mut input, &mut bytes).map_err(Error::Stream)?;
-            let mut scan = self.clone();
-            scan.columns = Some(std::sync::Arc::default());
-            scan.explain = None;
-            let found = scan
+            let found = self
+                .scanning_columns()
                 .run(&bytes[..], None, format)?
                 .report
                 .into_all_findings();
             let cells = table_cells(&bytes, format)?;
-            let mut engine = self.clone();
-            engine.columns = Some(std::sync::Arc::new(sensitive_columns(
-                &found,
-                &cells,
-                &self.policy().tables,
-            )));
+            let engine =
+                self.with_columns(sensitive_columns(&found, &cells, &self.policy().tables));
             return engine.run(&bytes[..], output, format);
         }
         // The candidates the learned decider lifted (#35), counted for the
@@ -859,31 +853,8 @@ impl Engine {
                 .into_iter()
                 .filter(|c| seg.raw_of(c.start) < upto)
                 .collect();
-            // A cell of a column with personal data is filled whole
-            // (ADR-0088): as the type of its own longest finding of personal
-            // data, else as the column's type.
-            if let Some(entity) = seg
-                .column_key()
-                .and_then(|k| self.columns.as_ref().and_then(|c| c.get(&k)))
-            {
-                let start = seg.text.len() - seg.text.trim_start().len();
-                let end = seg.text.trim_end().len();
-                let own = found
-                    .iter()
-                    .filter(|c| COLUMN_TYPES.contains(&c.entity.as_str()))
-                    .max_by_key(|c| c.end - c.start);
-                // A finding that covers the cell already stays as it is.
-                let whole = own.is_some_and(|c| c.start <= start && c.end >= end);
-                let own = own.map(|c| c.entity.clone());
-                if start < end && !whole {
-                    found = vec![Candidate {
-                        start,
-                        end,
-                        entity: own.unwrap_or_else(|| entity.clone()),
-                        confidence: 1.0,
-                        detector: COLUMN_DETECTOR.to_owned(),
-                    }];
-                }
+            if let Some(entity) = seg.column_key().and_then(|k| self.column(&k)) {
+                fill_cell(&seg.text, &mut found, entity);
             }
             if found.is_empty() {
                 continue;
@@ -1303,6 +1274,35 @@ impl Engine {
         let mut engine = self.clone();
         engine.no_watermark |= off;
         engine
+    }
+
+    /// Whether a table's columns with personal data are still to be found
+    /// (ADR-0088): on in the policy, and not yet decided for this input.
+    pub(crate) fn wants_columns(&self) -> bool {
+        self.columns.is_none() && self.policy().tables.whole_column
+    }
+
+    /// This engine for the scan that finds a table's columns: it fills no
+    /// column, explains nothing, and counts the candidates it lifts (#129)
+    /// apart, so that the run after it counts them once.
+    pub(crate) fn scanning_columns(&self) -> Self {
+        let mut engine = self.clone();
+        engine.columns = Some(std::sync::Arc::default());
+        engine.explain = None;
+        engine.lifted = Some(std::sync::Arc::default());
+        engine
+    }
+
+    /// This engine with a table's columns to fill whole, by their key.
+    pub(crate) fn with_columns(&self, columns: HashMap<String, EntityType>) -> Self {
+        let mut engine = self.clone();
+        engine.columns = Some(std::sync::Arc::new(columns));
+        engine
+    }
+
+    /// The type a column, by its key, is filled whole as, if it is.
+    pub(crate) fn column(&self, key: &str) -> Option<&EntityType> {
+        self.columns.as_ref().and_then(|c| c.get(key))
     }
 
     /// Whether a picture this engine writes carries the mark (ADR-0050).
@@ -2222,6 +2222,29 @@ fn sniff_delimiter(line: &str) -> u8 {
 /// (ADR-0088).
 pub const COLUMN_DETECTOR: &str = "column";
 
+/// A cell of a column with personal data is filled whole (ADR-0088): as the
+/// type of its own longest finding of personal data, else as the column's
+/// type. A finding that covers the cell already stays as it is.
+pub(crate) fn fill_cell(text: &str, found: &mut Vec<Candidate>, column: &EntityType) {
+    let start = text.len() - text.trim_start().len();
+    let end = text.trim_end().len();
+    let own = found
+        .iter()
+        .filter(|c| COLUMN_TYPES.contains(&c.entity.as_str()))
+        .max_by_key(|c| c.end - c.start);
+    let whole = own.is_some_and(|c| c.start <= start && c.end >= end);
+    let own = own.map(|c| c.entity.clone());
+    if start < end && !whole {
+        *found = vec![Candidate {
+            start,
+            end,
+            entity: own.unwrap_or_else(|| column.clone()),
+            confidence: 1.0,
+            detector: COLUMN_DETECTOR.to_owned(),
+        }];
+    }
+}
+
 /// The types whose findings make a column one with personal data
 /// (ADR-0088): a person, how to reach or find them, and their numbers.
 const COLUMN_TYPES: &[&str] = &[
@@ -2286,6 +2309,30 @@ fn sensitive_columns(
     cells: &HashMap<String, usize>,
     tables: &crate::policy::Tables,
 ) -> HashMap<String, EntityType> {
+    sensitive_columns_by(found, cells, tables, |location| match location {
+        Location::Cell {
+            sheet: None,
+            row,
+            column,
+            ..
+        } if *row > 1 => Some((format!("csv:{column}"), format!("{row}"))),
+        Location::Span {
+            part: Some(pointer),
+            line,
+            ..
+        } => Some((json_column(pointer), format!("{line}:{pointer}"))),
+        _ => None,
+    })
+}
+
+/// [`sensitive_columns`] with the column and the cell of a finding's place
+/// given by `place`: `None` for a place in no table's body.
+pub(crate) fn sensitive_columns_by(
+    found: &[Finding],
+    cells: &HashMap<String, usize>,
+    tables: &crate::policy::Tables,
+    place: impl Fn(&Location) -> Option<(String, String)>,
+) -> HashMap<String, EntityType> {
     // Per column, its cells with personal data, and per type how many.
     let mut hit: HashMap<String, std::collections::BTreeSet<String>> = HashMap::new();
     let mut types: HashMap<String, HashMap<String, usize>> = HashMap::new();
@@ -2293,19 +2340,8 @@ fn sensitive_columns(
         if !COLUMN_TYPES.contains(&f.entity.as_str()) {
             continue;
         }
-        let (key, cell) = match &f.location {
-            Location::Cell {
-                sheet: None,
-                row,
-                column,
-                ..
-            } if *row > 1 => (format!("csv:{column}"), format!("{row}")),
-            Location::Span {
-                part: Some(pointer),
-                line,
-                ..
-            } => (json_column(pointer), format!("{line}:{pointer}")),
-            _ => continue,
+        let Some((key, cell)) = place(&f.location) else {
+            continue;
         };
         if hit.entry(key.clone()).or_default().insert(cell) {
             *types

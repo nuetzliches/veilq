@@ -23,7 +23,11 @@ Notable changes per release. The format follows
   cell keeps the type of its own finding, else takes the column's most
   frequent one. The policy's `[tables]` turns it off (`whole_column`) and
   sets the threshold (`min_cells`, `min_share`). A table is read whole
-  before it is written. Spreadsheets and pictures follow.
+  before it is written. Pictures follow.
+- The same in an XLSX sheet (ADR-0089), row 1 as the head: a cell to fill
+  becomes an inline string, so a shared string it showed stays where other
+  cells show it; a formula the column would fill is an error, since Excel
+  would compute it again.
 - `veilq-eval check` counts cells filled for their column that no truth
   explains apart (`fills`, `column fill …`), not as false findings
   (ADR-0088). The corpus has an account's bookings, `de/csv/bookings`,

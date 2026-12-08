@@ -223,7 +223,9 @@ mails are never marked.
   date of birth or a customer or file number is filled whole below its
   head, each cell as its own finding (detector `column`). `[tables]
   whole_column = false` turns it off; `min_cells` and `min_share` set the
-  threshold. The whole file is read before the first cell is written.
+  threshold. The whole file is read before the first cell is written. In
+  an XLSX sheet the same (ADR-0089): a cell to fill becomes a text of its
+  own, and a formula the column would fill is an error.
 - **`veilq mark <body>`** decides on a ticket's description for a gateway
   between a tracker and an agent: a body whose first line is a matching
   `veilq: cleaned|pass <hash>` (or an exempt prefix from the policy's
