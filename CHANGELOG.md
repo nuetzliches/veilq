@@ -15,6 +15,21 @@ Notable changes per release. The format follows
 
 ### Added
 
+- A column with personal data is filled whole (ADR-0088): in CSV, TSV,
+  JSON and NDJSON, a column at least two and a third of whose non-empty
+  cells hold a name, an address, an e-mail address, a phone number, an
+  IBAN, a date of birth or a customer or file number has every non-empty
+  cell below its head filled, each a finding of the detector `column`; a
+  cell keeps the type of its own finding, else takes the column's most
+  frequent one. The policy's `[tables]` turns it off (`whole_column`) and
+  sets the threshold (`min_cells`, `min_share`). A table is read whole
+  before it is written. Spreadsheets and pictures follow.
+- `veilq-eval check` counts cells filled for their column that no truth
+  explains apart (`fills`, `column fill …`), not as false findings
+  (ADR-0088). The corpus has an account's bookings, `de/csv/bookings`,
+  measured apart at recall 0.16: names in capitals in a subject are found
+  by no detector, and on a seed with many bank fees too few to fill the
+  column.
 - The corpus draws a news portal's start page (#161, #175), the profile
   `de/png/portal`: shortcut labels side by side under their icons, a
   product's model named like a person, a noun that means a person at a

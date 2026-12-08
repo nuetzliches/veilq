@@ -408,6 +408,31 @@
         "keep"
       ],
       "type": "string"
+    },
+    "Tables": {
+      "additionalProperties": false,
+      "description": "What veilq does with a table's columns (ADR-0088): CSV and TSV, a JSON\nlist of objects, NDJSON.",
+      "properties": {
+        "min_cells": {
+          "default": 2,
+          "description": "The cells with personal data a column needs at least (default 2):\none false finding fills no column.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "min_share": {
+          "default": 0.3400000035762787,
+          "description": "The share of a column's non-empty cells that must hold personal\ndata (default 0.34, a third).",
+          "format": "float",
+          "type": "number"
+        },
+        "whole_column": {
+          "default": true,
+          "description": "`true` (the default): a column at least `min_cells` and `min_share`\nof whose non-empty cells hold personal data is filled whole, every\nnon-empty cell below its head as the type most of them hold\n(detector `column`). `false` leaves each cell to its own findings.",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -555,6 +580,15 @@
         "type": "string"
       },
       "type": "array"
+    },
+    "tables": {
+      "$ref": "#/$defs/Tables",
+      "default": {
+        "min_cells": 2,
+        "min_share": 0.3400000035762787,
+        "whole_column": true
+      },
+      "description": "Tables: a column that holds personal data is filled whole (ADR-0088)."
     },
     "version": {
       "description": "The format's version; `1`.",

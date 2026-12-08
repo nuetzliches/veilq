@@ -65,6 +65,9 @@ pub struct ProfileStat {
     /// Truths at least one finding touches (see [`Stat::hit`]).
     pub hit: usize,
     pub false_positives: usize,
+    /// Cells filled for their column that no truth explains (ADR-0088):
+    /// not in [`precision`](Self::precision).
+    pub column_fills: usize,
     /// Findings the learned decider marked as likely no personal data
     /// (#175).
     pub marked: usize,
@@ -124,6 +127,9 @@ pub struct Evaluation {
     pub per_class: BTreeMap<String, ClassStat>,
     pub misses: Vec<Item>,
     pub false_positives: Vec<Item>,
+    /// Cells filled because their column holds personal data (ADR-0088)
+    /// that no truth explains: meant, so not false, but shown.
+    pub column_fills: Vec<Item>,
 }
 
 /// What dropping one class's marked findings would give (ADR-0078).
@@ -552,11 +558,11 @@ pub fn evaluate(
             format,
             json_document,
         };
-        let (stats, misses, falses) = doc.score(&found);
+        let (stats, misses, falses, fills) = doc.score(&found);
         // What dropping the findings the learned decider marked would give
         // (#175): measured before the head may drop anything.
         let kept: Vec<_> = found.iter().filter(|f| !f.likely_false).cloned().collect();
-        let (if_dropped, _, falses_if_dropped) = doc.score(&kept);
+        let (if_dropped, _, falses_if_dropped, _) = doc.score(&kept);
         // Per class, what dropping its marked findings alone would give
         // (ADR-0078): the measure a class must pass before it may drop.
         let covered = stats.values().map(|s| s.covered).sum::<usize>();
@@ -566,7 +572,7 @@ pub fn evaluate(
                 .filter(|f| !(f.likely_false && f.detector == class))
                 .cloned()
                 .collect();
-            let (s, _, f) = doc.score(&kept);
+            let (s, _, f, _) = doc.score(&kept);
             let c = eval.per_class.entry(class.to_owned()).or_default();
             c.marked += found.len() - kept.len();
             c.false_marked += falses.len() - f.len();
@@ -579,12 +585,14 @@ pub fn evaluate(
         p.findings += found.len();
         p.hit += stats.values().map(|s| s.hit).sum::<usize>();
         p.false_positives += falses.len();
+        p.column_fills += fills.len();
         p.marked += found.len() - kept.len();
         p.covered_if_dropped += if_dropped.values().map(|s| s.covered).sum::<usize>();
         p.hit_if_dropped += if_dropped.values().map(|s| s.hit).sum::<usize>();
         p.false_if_dropped += falses_if_dropped.len();
         eval.misses.extend(misses);
         eval.false_positives.extend(falses);
+        eval.column_fills.extend(fills);
         if shared {
             for (k, s) in stats {
                 let a = eval.per_entity.entry(k).or_default();
@@ -616,12 +624,13 @@ struct Document<'a> {
 
 impl Document<'_> {
     /// Per type, what of the truth `found` covers and how many findings no
-    /// truth explains; the truths it misses and the findings it explains
-    /// not.
+    /// truth explains; the truths it misses, the findings it explains not,
+    /// and the cells filled for their column that no truth explains
+    /// (ADR-0088).
     fn score(
         &self,
         found: &[veilq_core::Finding],
-    ) -> (BTreeMap<String, Stat>, Vec<Item>, Vec<Item>) {
+    ) -> (BTreeMap<String, Stat>, Vec<Item>, Vec<Item>, Vec<Item>) {
         let (name, truth, content, format, json_document) = (
             self.name,
             self.truth,
@@ -632,6 +641,7 @@ impl Document<'_> {
         let mut stats: BTreeMap<String, Stat> = BTreeMap::new();
         let mut misses = Vec::new();
         let mut falses = Vec::new();
+        let mut fills = Vec::new();
         let found_places: Vec<_> = found
             .iter()
             .map(|f| place(&f.location, json_document))
@@ -717,7 +727,17 @@ impl Document<'_> {
                     k == *key && ts < *e && te > *s
                 }),
             };
-            if !explained {
+            // A cell filled because its column holds personal data
+            // (ADR-0088) is meant to be filled: counted apart, not false.
+            if !explained && f.detector == veilq_core::engine::COLUMN_DETECTOR {
+                fills.push(Item {
+                    file: name.to_owned(),
+                    entity: f.entity.as_str().to_owned(),
+                    location: describe(&f.location),
+                    value: value_at(content, format, &f.location),
+                    detector: Some(f.detector.clone()),
+                });
+            } else if !explained {
                 stats
                     .entry(f.entity.as_str().to_owned())
                     .or_default()
@@ -731,7 +751,7 @@ impl Document<'_> {
                 });
             }
         }
-        (stats, misses, falses)
+        (stats, misses, falses, fills)
     }
 }
 
@@ -912,7 +932,7 @@ mod tests {
             format: Format::Png,
             json_document: false,
         };
-        let (stats, _, falses) =
+        let (stats, _, falses, _) =
             doc.score(&[found(0, 40), found(50, 50), found(0, 100), found(400, 30)]);
         let p = ProfileStat {
             files: 1,
@@ -926,7 +946,53 @@ mod tests {
         assert_eq!((p.hit, p.false_positives), (1, 1));
         assert_eq!(p.precision(), 0.5);
         // A box on no truth at all is false whatever lies beside it.
-        let (stats, _, falses) = doc.score(&[found(400, 30)]);
+        let (stats, _, falses, _) = doc.score(&[found(400, 30)]);
         assert_eq!((stats["PERSON"].hit, falses.len()), (0, 1));
+    }
+
+    #[test]
+    fn a_cell_filled_for_its_column_is_counted_apart() {
+        // ADR-0088: a cell without truth, filled because its column holds
+        // personal data, is no false finding; a detector's is.
+        let cell = |row, start, end| Location::Cell {
+            sheet: None,
+            row,
+            column: 2,
+            start,
+            end,
+        };
+        let truth = TruthFile {
+            version: 1,
+            seed: 1,
+            findings: vec![crate::generate::Truth {
+                entity: veilq_core::EntityType::new("PERSON").unwrap(),
+                location: cell(2, 0, 11),
+                value: None,
+            }],
+        };
+        let found = |row, detector: &str| veilq_core::Finding {
+            entity: veilq_core::EntityType::new("PERSON").unwrap(),
+            location: cell(row, 0, 5),
+            confidence: 1.0,
+            detector: detector.into(),
+            pseudonym: None,
+            likely_false: false,
+            dropped: false,
+        };
+        let doc = Document {
+            name: "de/csv/bookings-1.csv",
+            truth: &truth,
+            content: "id;name\n1;Mira Albers\n2;folgt\n3;offen\n",
+            format: Format::Csv { delimiter: None },
+            json_document: false,
+        };
+        let (stats, _, falses, fills) = doc.score(&[
+            found(2, veilq_core::engine::COLUMN_DETECTOR),
+            found(3, veilq_core::engine::COLUMN_DETECTOR),
+            found(4, "ner"),
+        ]);
+        assert_eq!(stats["PERSON"].hit, 1);
+        assert_eq!((falses.len(), fills.len()), (1, 1));
+        assert_eq!(stats["PERSON"].false_positives, 1);
     }
 }

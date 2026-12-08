@@ -15,6 +15,7 @@
 //! record boundaries; a text chunk keeps its last lines for the next one, so
 //! a value across the boundary is seen whole. JSON is read whole.
 
+use std::collections::HashMap;
 use std::io::{BufRead, Write};
 use std::ops::Range;
 use std::path::Path;
@@ -414,6 +415,9 @@ pub struct Engine {
     lifted: Option<std::sync::Arc<std::sync::atomic::AtomicUsize>>,
     /// The head that marks weak findings in pictures (#175).
     demoter: Option<std::sync::Arc<crate::decider::Decider>>,
+    /// A table's columns to fill whole (ADR-0088), by their key, with the
+    /// type each is filled as; `None` before the columns are known.
+    columns: Option<std::sync::Arc<std::collections::HashMap<String, EntityType>>>,
     #[cfg(feature = "ocr")]
     ocr: Option<std::sync::Arc<crate::ocr::Ocr>>,
     #[cfg(feature = "ocr")]
@@ -459,6 +463,7 @@ impl Engine {
             picture_marks: std::sync::Arc::default(),
             lifted: None,
             demoter: None,
+            columns: None,
             #[cfg(feature = "ocr")]
             ocr: None,
             #[cfg(feature = "ocr")]
@@ -650,6 +655,31 @@ impl Engine {
             engine.markdown = true;
             return engine.run(input, output, format);
         }
+        // A table's columns (ADR-0088): the whole table is read once to find
+        // its columns with personal data, then again to write it, each such
+        // column filled whole. The table is held whole for it.
+        if self.columns.is_none()
+            && self.policy().tables.whole_column
+            && matches!(format, Format::Csv { .. } | Format::Json | Format::Ndjson)
+        {
+            let mut bytes = Vec::new();
+            std::io::Read::read_to_end(&mut input, &mut bytes).map_err(Error::Stream)?;
+            let mut scan = self.clone();
+            scan.columns = Some(std::sync::Arc::default());
+            scan.explain = None;
+            let found = scan
+                .run(&bytes[..], None, format)?
+                .report
+                .into_all_findings();
+            let cells = table_cells(&bytes, format)?;
+            let mut engine = self.clone();
+            engine.columns = Some(std::sync::Arc::new(sensitive_columns(
+                &found,
+                &cells,
+                &self.policy().tables,
+            )));
+            return engine.run(&bytes[..], output, format);
+        }
         // The candidates the learned decider lifted (#35), counted for the
         // report.
         if self.lifted.is_none() {
@@ -829,6 +859,32 @@ impl Engine {
                 .into_iter()
                 .filter(|c| seg.raw_of(c.start) < upto)
                 .collect();
+            // A cell of a column with personal data is filled whole
+            // (ADR-0088): as the type of its own longest finding of personal
+            // data, else as the column's type.
+            if let Some(entity) = seg
+                .column_key()
+                .and_then(|k| self.columns.as_ref().and_then(|c| c.get(&k)))
+            {
+                let start = seg.text.len() - seg.text.trim_start().len();
+                let end = seg.text.trim_end().len();
+                let own = found
+                    .iter()
+                    .filter(|c| COLUMN_TYPES.contains(&c.entity.as_str()))
+                    .max_by_key(|c| c.end - c.start);
+                // A finding that covers the cell already stays as it is.
+                let whole = own.is_some_and(|c| c.start <= start && c.end >= end);
+                let own = own.map(|c| c.entity.clone());
+                if start < end && !whole {
+                    found = vec![Candidate {
+                        start,
+                        end,
+                        entity: own.unwrap_or_else(|| entity.clone()),
+                        confidence: 1.0,
+                        detector: COLUMN_DETECTOR.to_owned(),
+                    }];
+                }
+            }
             if found.is_empty() {
                 continue;
             }
@@ -1857,8 +1913,15 @@ impl Enc {
 #[derive(Debug, Clone, PartialEq)]
 enum Place {
     Text,
-    Json { pointer: String },
-    Csv { row: u64, column: u64 },
+    /// A JSON string; `key` when it is an object's key, not a value.
+    Json {
+        pointer: String,
+        key: bool,
+    },
+    Csv {
+        row: u64,
+        column: u64,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -1899,6 +1962,17 @@ impl Segment {
         }
     }
 
+    /// The key of the table's column this segment is a cell of (ADR-0088):
+    /// a CSV's column below its head, or a JSON value's pointer with each
+    /// array index as `*`. `None` for a head and for text.
+    fn column_key(&self) -> Option<String> {
+        match &self.place {
+            Place::Csv { row, column } => (*row > 1).then(|| format!("csv:{column}")),
+            Place::Json { pointer, key } => (!key).then(|| json_column(pointer)),
+            Place::Text => None,
+        }
+    }
+
     fn location(&self, c: &Candidate, offset: usize, lines: &LineIndex) -> Location {
         match &self.place {
             Place::Text => {
@@ -1911,7 +1985,7 @@ impl Segment {
                     column,
                 }
             }
-            Place::Json { pointer } => {
+            Place::Json { pointer, .. } => {
                 let (line, column) = lines.at(self.raw_of(c.start));
                 Location::Span {
                     part: Some(pointer.clone()),
@@ -1989,6 +2063,7 @@ impl JsonScan<'_> {
                     self.path.push(name.clone());
                     key.place = Place::Json {
                         pointer: self.pointer(),
+                        key: true,
                     };
                     self.out.push(key);
                     self.ws();
@@ -2029,6 +2104,7 @@ impl JsonScan<'_> {
                 seg.context = context.to_owned();
                 seg.place = Place::Json {
                     pointer: self.pointer(),
+                    key: false,
                 };
                 self.out.push(seg);
             }
@@ -2045,6 +2121,7 @@ impl JsonScan<'_> {
                     enc: Enc::JsonNumber,
                     place: Place::Json {
                         pointer: self.pointer(),
+                        key: false,
                     },
                 });
             }
@@ -2141,6 +2218,118 @@ fn sniff_delimiter(line: &str) -> u8 {
 
 /// The cells of whole records (RFC 4180). The first row is the header: its
 /// names are the context of their columns.
+/// The detector of a cell filled because its column holds personal data
+/// (ADR-0088).
+pub const COLUMN_DETECTOR: &str = "column";
+
+/// The types whose findings make a column one with personal data
+/// (ADR-0088): a person, how to reach or find them, and their numbers.
+const COLUMN_TYPES: &[&str] = &[
+    "PERSON",
+    "ADDRESS",
+    "EMAIL_ADDRESS",
+    "PHONE_NUMBER",
+    "IBAN_CODE",
+    "DATE_OF_BIRTH",
+    "CUSTOMER_NUMBER",
+    "COURT_FILE_NUMBER",
+];
+
+/// A JSON value's column: its pointer with each array index as `*`
+/// (`/3/kontakt` and `/7/kontakt` are one column).
+fn json_column(pointer: &str) -> String {
+    let parts: Vec<&str> = pointer
+        .split('/')
+        .map(|p| {
+            if !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()) {
+                "*"
+            } else {
+                p
+            }
+        })
+        .collect();
+    format!("json:{}", parts.join("/"))
+}
+
+/// Per column of a table, its non-empty cells below the head.
+fn table_cells(bytes: &[u8], format: Format) -> Result<HashMap<String, usize>, Error> {
+    let text = std::str::from_utf8(bytes).map_err(|_| Error::NotUtf8 { line: 0 })?;
+    let segments = match format {
+        Format::Csv { delimiter } => {
+            let d = delimiter.unwrap_or_else(|| sniff_delimiter(text.lines().next().unwrap_or("")));
+            csv_segments(text, d, &mut CsvState::default())?
+        }
+        Format::Json => json_segments(text, "")?,
+        Format::Ndjson => {
+            let mut all = Vec::new();
+            for line in text.lines().filter(|l| !l.trim().is_empty()) {
+                all.extend(json_segments(line, "")?);
+            }
+            all
+        }
+        _ => Vec::new(),
+    };
+    let mut cells: HashMap<String, usize> = HashMap::new();
+    for seg in segments.iter().filter(|s| !s.text.trim().is_empty()) {
+        if let Some(k) = seg.column_key() {
+            *cells.entry(k).or_default() += 1;
+        }
+    }
+    Ok(cells)
+}
+
+/// The columns of a table to fill whole (ADR-0088): those at least
+/// `min_cells` and `min_share` of whose non-empty cells hold a finding of
+/// [`COLUMN_TYPES`], each with the type most of those cells hold.
+fn sensitive_columns(
+    found: &[Finding],
+    cells: &HashMap<String, usize>,
+    tables: &crate::policy::Tables,
+) -> HashMap<String, EntityType> {
+    // Per column, its cells with personal data, and per type how many.
+    let mut hit: HashMap<String, std::collections::BTreeSet<String>> = HashMap::new();
+    let mut types: HashMap<String, HashMap<String, usize>> = HashMap::new();
+    for f in found {
+        if !COLUMN_TYPES.contains(&f.entity.as_str()) {
+            continue;
+        }
+        let (key, cell) = match &f.location {
+            Location::Cell {
+                sheet: None,
+                row,
+                column,
+                ..
+            } if *row > 1 => (format!("csv:{column}"), format!("{row}")),
+            Location::Span {
+                part: Some(pointer),
+                line,
+                ..
+            } => (json_column(pointer), format!("{line}:{pointer}")),
+            _ => continue,
+        };
+        if hit.entry(key.clone()).or_default().insert(cell) {
+            *types
+                .entry(key)
+                .or_default()
+                .entry(f.entity.as_str().to_owned())
+                .or_default() += 1;
+        }
+    }
+    hit.into_iter()
+        .filter_map(|(key, rows)| {
+            let n = cells.get(&key).copied().unwrap_or(0);
+            let enough =
+                rows.len() >= tables.min_cells && rows.len() as f32 >= tables.min_share * n as f32;
+            let entity = types
+                .get(&key)?
+                .iter()
+                .max_by(|a, b| a.1.cmp(b.1).then(b.0.cmp(a.0)))
+                .and_then(|(e, _)| EntityType::new(e).ok())?;
+            enough.then_some((key, entity))
+        })
+        .collect()
+}
+
 fn csv_segments(src: &str, d: u8, state: &mut CsvState) -> Result<Vec<Segment>, Error> {
     let b = src.as_bytes();
     let mut out = Vec::new();
@@ -2323,8 +2512,12 @@ mod tests {
     #[test]
     fn a_name_found_once_is_found_wherever_the_file_names_it() {
         // The surname stands in a note before the row whose column names
-        // it a person: read whole, the input is read a second time.
+        // it a person: read whole, the input is read a second time. Two of
+        // three notes name a person, so the whole column would be filled
+        // (ADR-0088); switched off here to see the names of the file.
         let csv = "name,notiz\nMira Albers,Albers ruft zurück\nKai Jost,Rückruf an Jonas Brandt\nJonas Brandt,\n";
+        let cells = Policy::parse("version = 1\n[tables]\nwhole_column = false\n").unwrap();
+        let engine = || Engine::new(&cells, None, b"seed", None).unwrap();
         let r = engine()
             .scan_str(csv, Format::Csv { delimiter: None })
             .unwrap();
@@ -2753,6 +2946,71 @@ mod tests {
             engine().redact_str("{\"a\":1}\n{oops}\n", Format::Ndjson),
             Err(Error::Format(m)) if m.starts_with("line 2")
         ));
+    }
+
+    #[test]
+    fn a_column_with_personal_data_is_filled_whole() {
+        // ADR-0088: two of three cells of `kontakt` hold an e-mail address,
+        // the third a word no detector reads as one; the column is filled
+        // whole, its head stays. `notiz` has one finding of three cells:
+        // below the share, each cell keeps its own findings.
+        let input = "kontakt;notiz;betrag\n\
+            mira.albers@example.org;ruft an;12,00\n\
+            folgt;jonas.brandt@example.org;8,50\n\
+            lena.sommer@example.org;ok;3,10\n";
+        let r = engine()
+            .redact_str(input, Format::Csv { delimiter: None })
+            .unwrap();
+        assert_eq!(
+            r.text,
+            "kontakt;notiz;betrag\n\
+            <EMAIL_ADDRESS>;ruft an;12,00\n\
+            <EMAIL_ADDRESS>;<EMAIL_ADDRESS>;8,50\n\
+            <EMAIL_ADDRESS>;ok;3,10\n"
+        );
+        assert!(
+            r.report.findings.iter().any(|f| f.detector == "column"
+                && f.location
+                    == Location::Cell {
+                        sheet: None,
+                        row: 3,
+                        column: 1,
+                        start: 0,
+                        end: 5,
+                    }),
+            "{:?}",
+            r.report.findings
+        );
+        // A JSON list of objects: the same, by its key.
+        let input = r#"[{"mail":"mira.albers@example.org"},{"mail":"folgt"},{"mail":"lena.sommer@example.org"}]"#;
+        let r = engine().redact_str(input, Format::Json).unwrap();
+        assert!(!r.text.contains("folgt"), "{}", r.text);
+        // Switched off, each cell keeps its own findings.
+        let policy = Policy::parse("version = 1\n[tables]\nwhole_column = false\n").unwrap();
+        let e = Engine::new(&policy, None, b"s", None).unwrap();
+        let r = e.redact_str(input, Format::Json).unwrap();
+        assert!(r.text.contains("folgt"), "{}", r.text);
+    }
+
+    #[test]
+    fn a_column_below_the_share_keeps_its_cells() {
+        // ADR-0088: two findings in seven cells are below a third; the
+        // other cells stay. NDJSON lines count as rows of one table.
+        let mut input = String::from("notiz\n");
+        input.push_str("mira.albers@example.org\njonas.brandt@example.org\n");
+        for w in ["offen", "erledigt", "folgt", "ok", "neu"] {
+            input.push_str(w);
+            input.push('\n');
+        }
+        let r = engine()
+            .redact_str(&input, Format::Csv { delimiter: None })
+            .unwrap();
+        assert!(r.text.contains("erledigt\nfolgt\nok\nneu"), "{}", r.text);
+        assert!(r.report.findings.iter().all(|f| f.detector != "column"));
+        let input = "{\"mail\":\"mira.albers@example.org\"}\n{\"mail\":\"folgt\"}\n{\"mail\":\"lena.sommer@example.org\"}\n";
+        let r = engine().redact_str(input, Format::Ndjson).unwrap();
+        assert!(!r.text.contains("folgt"), "{}", r.text);
+        assert!(r.text.contains("\"mail\""), "{}", r.text);
     }
 
     #[test]

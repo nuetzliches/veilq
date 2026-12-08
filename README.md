@@ -217,6 +217,13 @@ mails are never marked.
   a party's label (`Gläubiger`, `Schuldner`, `Mandant`) is filled like a
   person, legal form and all, and a line the picture's top or bottom edge
   cuts is filled whole when it cannot be read.
+- **A column with personal data** (ADR-0088): in a CSV, TSV, JSON or
+  NDJSON table, a column at least two and a third of whose non-empty cells
+  hold a name, an address, an e-mail address, a phone number, an IBAN, a
+  date of birth or a customer or file number is filled whole below its
+  head, each cell as its own finding (detector `column`). `[tables]
+  whole_column = false` turns it off; `min_cells` and `min_share` set the
+  threshold. The whole file is read before the first cell is written.
 - **`veilq mark <body>`** decides on a ticket's description for a gateway
   between a tracker and an agent: a body whose first line is a matching
   `veilq: cleaned|pass <hash>` (or an exempt prefix from the policy's
