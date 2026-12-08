@@ -53,3 +53,11 @@ precision = 0.75
 [profiles."de/png/ui"]
 recall = 1.0
 precision = 0.65
+
+# An account's bookings (ADR-0088): names in capitals in a subject, which
+# NER does not read either. Where they fill a third of the column it is
+# filled whole; a seed with many bank fees has too few (0.17 on 7001, 1.0
+# on the rest).
+[profiles."de/csv/bookings"]
+recall = 0.16
+precision = 1.0

@@ -67,11 +67,11 @@
         "kind": "cell",
         "row": 2,
         "column": 7,
-        "start": 23,
+        "start": 0,
         "end": 35
       },
-      "confidence": 0.95,
-      "detector": "pattern:de.phone"
+      "confidence": 1.0,
+      "detector": "column"
     },
     {
       "entity": "PERSON",
@@ -137,6 +137,18 @@
       "entity": "PERSON",
       "location": {
         "kind": "cell",
+        "row": 3,
+        "column": 7,
+        "start": 0,
+        "end": 20
+      },
+      "confidence": 1.0,
+      "detector": "column"
+    },
+    {
+      "entity": "PERSON",
+      "location": {
+        "kind": "cell",
         "row": 4,
         "column": 2,
         "start": 0,
@@ -192,6 +204,18 @@
       },
       "confidence": 0.9,
       "detector": "pattern:de.birth-date"
+    },
+    {
+      "entity": "PERSON",
+      "location": {
+        "kind": "cell",
+        "row": 4,
+        "column": 7,
+        "start": 0,
+        "end": 20
+      },
+      "confidence": 1.0,
+      "detector": "column"
     },
     {
       "entity": "PERSON",
@@ -259,11 +283,11 @@
         "kind": "cell",
         "row": 5,
         "column": 7,
-        "start": 7,
-        "end": 20
+        "start": 0,
+        "end": 40
       },
-      "confidence": 0.8,
-      "detector": "pattern:de.name-role"
+      "confidence": 1.0,
+      "detector": "column"
     },
     {
       "entity": "PERSON",
@@ -324,6 +348,18 @@
       },
       "confidence": 0.9,
       "detector": "pattern:de.birth-date"
+    },
+    {
+      "entity": "PERSON",
+      "location": {
+        "kind": "cell",
+        "row": 6,
+        "column": 7,
+        "start": 0,
+        "end": 20
+      },
+      "confidence": 1.0,
+      "detector": "column"
     }
   ],
   "review_required": true,

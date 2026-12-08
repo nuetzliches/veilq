@@ -343,9 +343,10 @@ fn print_table(label: &str, eval: &check::Evaluation, findings: usize, list: usi
         eval.precision()
     );
     // The last three columns (#175): the findings the learned decider
-    // marked, and recall and precision were they dropped.
+    // marked, and recall and precision were they dropped. `fills`: cells
+    // filled for their column that no truth explains (ADR-0088).
     println!(
-        "{:<24} {:>6} {:>8} {:>8} {:>9} {:>5} {:>9} {:>7} {:>8} {:>9}",
+        "{:<24} {:>6} {:>8} {:>8} {:>9} {:>5} {:>9} {:>6} {:>7} {:>8} {:>9}",
         "profile",
         "files",
         "truth",
@@ -353,19 +354,21 @@ fn print_table(label: &str, eval: &check::Evaluation, findings: usize, list: usi
         "precision",
         "fp",
         "fp/file",
+        "fills",
         "marked",
         "recall-d",
         "precision-d"
     );
     for (name, p) in &eval.per_profile {
         println!(
-            "{name:<24} {:>6} {:>8} {:>8.3} {:>9.3} {:>5} {:>9.2} {:>7} {:>8.3} {:>9.3}",
+            "{name:<24} {:>6} {:>8} {:>8.3} {:>9.3} {:>5} {:>9.2} {:>6} {:>7} {:>8.3} {:>9.3}",
             p.files,
             p.truth,
             p.recall(),
             p.precision(),
             p.false_positives,
             p.false_per_file(),
+            p.column_fills,
             p.marked,
             p.recall_if_dropped(),
             p.precision_if_dropped()
@@ -399,6 +402,12 @@ fn print_table(label: &str, eval: &check::Evaluation, findings: usize, list: usi
             f.location,
             f.detector.as_deref().unwrap_or(""),
             f.value
+        );
+    }
+    for f in eval.column_fills.iter().take(list) {
+        println!(
+            "  column fill {} {} at {}: {:?}",
+            f.file, f.entity, f.location, f.value
         );
     }
 }

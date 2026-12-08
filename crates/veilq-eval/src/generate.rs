@@ -1185,6 +1185,78 @@ fn customers_csv(r: &mut Rng, de: bool) -> (String, Vec<Truth>) {
     (out, truth)
 }
 
+/// The bookings of an account as an export (ADR-0088): a subject that names
+/// the other party, often in capitals and after a mandate's number, the
+/// party in a column of its own, and bank fees that name no one and leave
+/// the party empty. Only the people are personal data; a fee's subject lies
+/// in a column that holds personal data, so veilq fills it too.
+fn bookings_csv(r: &mut Rng) -> (String, Vec<Truth>) {
+    let mut out = String::from("datum;betreff;absender;betrag;art\n");
+    let mut truth = Vec::new();
+    for row in 2..=9u64 {
+        let p = Person::de(r);
+        let date = format!("{:02}.{:02}.2026", 1 + r.below(28), 1 + r.below(12));
+        let amount = format!("{},{:02}", 5 + r.below(900), r.below(100));
+        let mut subject = Text::default();
+        let (sender, kind, sign) = match r.below(4) {
+            0 => {
+                subject
+                    .lit(&format!("SEPA-Lastschrift Mandat M{} ", r.digits(6)))
+                    .pii(
+                        "PERSON",
+                        &format!("{} {}", p.last.to_uppercase(), p.first.to_uppercase()),
+                    );
+                (Some(p.name()), "Lastschrift", "-")
+            }
+            1 => {
+                subject
+                    .lit(&format!("Miete {:02}/2026 ", 1 + r.below(12)))
+                    .pii("PERSON", &format!("{}, {}", p.last, p.first));
+                (Some(p.name()), "Gutschrift", "")
+            }
+            2 => {
+                subject
+                    .lit(&format!("Rechnung 2026-{} ", r.digits(4)))
+                    .pii("PERSON", &p.name().to_uppercase());
+                (Some(p.name().to_uppercase()), "Gutschrift", "")
+            }
+            _ => {
+                subject.lit(&format!("Entgelt Kontoführung {:02}/2026", 1 + r.below(12)));
+                (None, "Entgelt", "-")
+            }
+        };
+        let sender_cell = sender.clone().unwrap_or_default();
+        let cells = [
+            date,
+            subject.s.clone(),
+            sender_cell.clone(),
+            format!("{sign}{amount}"),
+            kind.to_owned(),
+        ];
+        let line: Vec<String> = cells.iter().map(|c| csv_quote(c, ';')).collect();
+        out.push_str(&line.join(";"));
+        out.push('\n');
+        let cell = |column: u64, e: &str, range: std::ops::Range<usize>| Truth {
+            entity: EntityType::new(e).unwrap(),
+            location: Location::Cell {
+                sheet: None,
+                row,
+                column,
+                start: range.start as u64,
+                end: range.end as u64,
+            },
+            value: None,
+        };
+        for (e, range) in subject.relative() {
+            truth.push(cell(2, &e, range));
+        }
+        if sender.is_some() {
+            truth.push(cell(3, "PERSON", 0..sender_cell.len()));
+        }
+    }
+    (out, truth)
+}
+
 /// The documents of one seed.
 pub fn corpus(seed: u64) -> Vec<Doc> {
     let mut r = Rng::new(seed);
@@ -1372,6 +1444,7 @@ pub fn corpus(seed: u64) -> Vec<Doc> {
         ),
         ("de/text/parties-1.txt", 0x9A27_7000_0000_0000, parties_de),
         ("de/text/inbox-1.txt", 0x1B0C_7000_0000_0000, inbox_de),
+        ("de/csv/bookings-1.csv", 0xB00C_7000_0000_0000, bookings_csv),
     ] {
         let mut r = Rng::new(seed ^ salt);
         let (content, truth) = make(&mut r);

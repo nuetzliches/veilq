@@ -75,6 +75,9 @@ pub struct Policy {
     /// A file's names (ADR-0047).
     #[serde(default)]
     pub names: Names,
+    /// Tables: a column that holds personal data is filled whole (ADR-0088).
+    #[serde(default)]
+    pub tables: Tables,
     /// Bodies that carry their verdict (`veilq mark`, ADR-0024).
     #[serde(default)]
     pub markers: Markers,
@@ -262,6 +265,45 @@ impl Default for Names {
             everywhere: true,
             values: true,
             similar: true,
+        }
+    }
+}
+
+/// What veilq does with a table's columns (ADR-0088): CSV and TSV, a JSON
+/// list of objects, NDJSON.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Tables {
+    /// `true` (the default): a column at least `min_cells` and `min_share`
+    /// of whose non-empty cells hold personal data is filled whole, every
+    /// non-empty cell below its head as the type most of them hold
+    /// (detector `column`). `false` leaves each cell to its own findings.
+    #[serde(default = "default_true")]
+    pub whole_column: bool,
+    /// The cells with personal data a column needs at least (default 2):
+    /// one false finding fills no column.
+    #[serde(default = "default_min_cells")]
+    pub min_cells: usize,
+    /// The share of a column's non-empty cells that must hold personal
+    /// data (default 0.34, a third).
+    #[serde(default = "default_min_share")]
+    pub min_share: f32,
+}
+
+fn default_min_cells() -> usize {
+    2
+}
+
+fn default_min_share() -> f32 {
+    0.34
+}
+
+impl Default for Tables {
+    fn default() -> Self {
+        Self {
+            whole_column: true,
+            min_cells: default_min_cells(),
+            min_share: default_min_share(),
         }
     }
 }
@@ -529,6 +571,7 @@ impl Default for Policy {
             office: Office::default(),
             picture: Picture::default(),
             names: Names::default(),
+            tables: Tables::default(),
             markers: Markers::default(),
             decider: DeciderPolicy::default(),
             cases: CasesPolicy::default(),
@@ -653,6 +696,15 @@ impl Policy {
         }
         for p in &self.purposes {
             crate::purpose::purpose(p)?;
+        }
+        let share = self.tables.min_share;
+        if !(share > 0.0 && share <= 1.0) {
+            return Err(format!(
+                "tables.min_share {share} is out of range: a share above 0 and at most 1"
+            ));
+        }
+        if self.tables.min_cells == 0 {
+            return Err("tables.min_cells must be 1 or more".into());
         }
         // Only a class the bundled head may drop (#175 step 5): fail closed.
         if !self.decider.drop.is_empty() {
