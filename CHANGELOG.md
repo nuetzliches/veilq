@@ -38,6 +38,10 @@ Notable changes per release. The format follows
 
 ### Fixed
 
+- A word before `Surname, Given` is not learned (ADR-0086): a heading or a
+  role a name model reads into the name (`Mandat`, `Sieger`) no longer
+  becomes a name of the file and is no longer filled everywhere. The
+  finding itself is filled as before.
 - A number after its word is a customer number (ADR-0085): after
   `Kundennummer`, `Mandanten-Nr.`, `Vertragsnummer` or `Ihre Nummer für
   mich`, a value of four digits or more is filled as `CUSTOMER_NUMBER`,
