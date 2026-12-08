@@ -225,7 +225,9 @@ mails are never marked.
   whole_column = false` turns it off; `min_cells` and `min_share` set the
   threshold. The whole file is read before the first cell is written. In
   an XLSX sheet the same (ADR-0089): a cell to fill becomes a text of its
-  own, and a formula the column would fill is an error.
+  own, and a formula the column would fill is an error. In a picture too
+  (ADR-0090): three or more rows of two or more cells are a table, a
+  column the cells aligned under a head's cell.
 - **`veilq mark <body>`** decides on a ticket's description for a gateway
   between a tracker and an agent: a body whose first line is a matching
   `veilq: cleaned|pass <hash>` (or an exempt prefix from the policy's

@@ -1304,6 +1304,105 @@ pub(super) fn inbox_png(r: &mut Rng) -> (Vec<u8>, Vec<Truth>) {
     (png(&c.img), c.truth)
 }
 
+/// An account's bookings in an application's grid (ADR-0090): a subject
+/// that names the other party, in capitals after a mandate's number or as
+/// `Surname, Given`, the party in a column of its own, and in every fourth
+/// row a bank fee that names no one and leaves the party empty. Only the people are personal
+/// data; a fee's subject lies in a column that holds them, so veilq fills
+/// it too.
+pub(super) fn bookings_png(r: &mut Rng) -> (Vec<u8>, Vec<Truth>) {
+    const ROW: f32 = 28.0;
+    let rows = 8;
+    let mut c = Canvas::new(1000, 48 + rows * ROW as u32, [255, 255, 255]);
+    for (title, x) in [
+        ("Datum", 10.0),
+        ("Betreff", 120.0),
+        ("Absender", 560.0),
+        ("Betrag", 780.0),
+        ("Art", 880.0),
+    ] {
+        c.lit(x, 12.0, 12.0, title, INK);
+    }
+    c.rect(0, 34, 1000, 1, [210, 213, 220]);
+    for i in 0..rows {
+        let y = 44.0 + i as f32 * ROW;
+        let p = Person::de(r);
+        c.lit(
+            10.0,
+            y,
+            12.0,
+            &format!("{:02}.{:02}.2026", 1 + r.below(28), 1 + r.below(12)),
+            INK,
+        );
+        // A bank fee in every fourth row, a party in the others.
+        let (kind, sign) = match if i % 4 == 1 { 3 } else { r.below(3) } {
+            0 => {
+                let end = c.lit(
+                    120.0,
+                    y,
+                    12.0,
+                    &format!("Lastschrift Mandat M{} ", r.digits(6)),
+                    INK,
+                );
+                let name = format!("{} {}", p.last.to_uppercase(), p.first.to_uppercase());
+                c.pii("PERSON", end, y, 12.0, &name, INK);
+                c.pii("PERSON", 560.0, y, 12.0, &p.name(), INK);
+                ("Lastschrift", "-")
+            }
+            1 => {
+                let end = c.lit(
+                    120.0,
+                    y,
+                    12.0,
+                    &format!("Miete {:02}/2026 ", 1 + r.below(12)),
+                    INK,
+                );
+                c.pii(
+                    "PERSON",
+                    end,
+                    y,
+                    12.0,
+                    &format!("{}, {}", p.last, p.first),
+                    INK,
+                );
+                c.pii("PERSON", 560.0, y, 12.0, &p.name(), INK);
+                ("Gutschrift", "")
+            }
+            2 => {
+                let end = c.lit(
+                    120.0,
+                    y,
+                    12.0,
+                    &format!("Rechnung 2026-{} ", r.digits(4)),
+                    INK,
+                );
+                c.pii("PERSON", end, y, 12.0, &p.name().to_uppercase(), INK);
+                c.pii("PERSON", 560.0, y, 12.0, &p.name(), INK);
+                ("Gutschrift", "")
+            }
+            _ => {
+                c.lit(
+                    120.0,
+                    y,
+                    12.0,
+                    &format!("Entgelt Kontoführung {:02}/2026", 1 + r.below(12)),
+                    INK,
+                );
+                ("Entgelt", "-")
+            }
+        };
+        c.lit(
+            780.0,
+            y,
+            12.0,
+            &format!("{sign}{},{:02}", 5 + r.below(900), r.below(100)),
+            INK,
+        );
+        c.lit(880.0, y, 12.0, kind, INK);
+    }
+    (png(&c.img), c.truth)
+}
+
 /// `jpeg` with an EXIF segment: a camera's make and model.
 fn with_exif(jpeg: &[u8]) -> Vec<u8> {
     // TIFF, little endian, one IFD with Make (0x010f) as an ASCII string.
