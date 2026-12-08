@@ -125,4 +125,5 @@ keep it to about a page.
 | [0083](0083-a-name-across-the-cells-of-a-pictures-row-is-none.md) | A name across the cells of a picture's row is none | Accepted |
 | [0084](0084-a-towns-qualifier-in-parentheses-belongs-to-the-address.md) | A town's qualifier in parentheses belongs to the address | Accepted |
 | [0085](0085-a-number-after-its-word-is-a-customer-number.md) | A number after its word is a customer number | Accepted |
+| [0086](0086-a-word-before-surname-and-comma-is-not-learned.md) | A word before "Surname, Given" is not learned | Accepted |
 | [0087](0087-precision-counts-each-truth-once.md) | Precision counts each truth once | Accepted |

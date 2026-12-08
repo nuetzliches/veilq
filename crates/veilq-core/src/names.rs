@@ -397,8 +397,11 @@ impl Names {
         for &(start, end, confidence) in found {
             let span = &text[start..end];
             let capitalised = detect::name_words(span).any(starts_upper);
+            let before = before_surname(text, start, end);
             for w in detect::name_words(span) {
-                if !learnable(w, capitalised) {
+                // `w` lies in `span`: its offset there says where it stands.
+                let at = w.as_ptr() as usize - span.as_ptr() as usize;
+                if at < before || !learnable(w, capitalised) {
                     continue;
                 }
                 let k = key(w);
@@ -625,6 +628,26 @@ fn learnable(w: &str, capitalised: bool) -> bool {
                 && !detect::account(w)))
 }
 
+/// Where the surname starts in the name `text[start..end]` when it is
+/// written `Surname, Given`: the last word before the comma, which stands
+/// in the name or right after it. Words before the surname (`Mandat` in
+/// `Mandat Albers, Mira`) are a heading or a role, and are not learned
+/// (ADR-0086). 0 when the name has no such comma.
+fn before_surname(text: &str, start: usize, end: usize) -> usize {
+    let span = &text[start..end];
+    let comma = match span.find(',') {
+        Some(c) => c,
+        None if text[end..].trim_start_matches([' ', '\t']).starts_with(',') => span.len(),
+        None => return 0,
+    };
+    // The surname is the last word before the comma up to a space: a
+    // double name with a hyphen (`Albers-Kühn`) is one.
+    let head = span[..comma].trim_end();
+    head.rfind(char::is_whitespace).map_or(0, |p| {
+        p + head[p..].chars().next().map_or(1, char::len_utf8)
+    })
+}
+
 fn starts_upper(w: &str) -> bool {
     w.chars().next().is_some_and(char::is_uppercase)
 }
@@ -701,6 +724,42 @@ mod tests {
         assert_eq!((c.confidence, c.detector.as_str()), (0.9, DETECTOR));
         // Learned once: no new word.
         assert!(!learn(&names, "Jonas Brandt", "Jonas Brandt"));
+    }
+
+    #[test]
+    fn a_word_before_surname_and_comma_stays_off_the_list() {
+        // `Surname, Given`: the word right before the comma is the surname.
+        // A word before it is a heading or a role (`Mandat`, `Sieger`), and
+        // learned, the file's names fill it everywhere (`Mandat-Eigenschaften`).
+        let names = Names::default();
+        learn(&names, "Mandat Albers, Mira", "Mandat Albers, Mira");
+        // The finding may end before the comma, as NER gives it.
+        learn(&names, "Sieger Brandt, Jonas", "Sieger Brandt");
+        assert_eq!(
+            found(
+                &names,
+                "Mandat-Eigenschaften: Albers, Mira; Sieger Jonas Brandt",
+                Source::Text
+            ),
+            ["Albers", "Mira", "Brandt"]
+        );
+        // A double surname with a hyphen is one surname.
+        learn(
+            &names,
+            "Mandantin Albers-Kühn, Lea",
+            "Mandantin Albers-Kühn, Lea",
+        );
+        assert_eq!(
+            found(&names, "Kühn, Lea; Mandantin", Source::Text),
+            ["Kühn", "Lea"]
+        );
+        // Without a comma every word of a name is learned, as before.
+        let names = Names::default();
+        learn(&names, "Termin mit Lena Sommer", "Lena Sommer");
+        assert_eq!(
+            found(&names, "Lena und Sommer", Source::Text),
+            ["Lena", "Sommer"]
+        );
     }
 
     #[test]
