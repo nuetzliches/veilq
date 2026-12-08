@@ -28,6 +28,11 @@ Notable changes per release. The format follows
   becomes an inline string, so a shared string it showed stays where other
   cells show it; a formula the column would fill is an error, since Excel
   would compute it again.
+- The same in a picture (ADR-0090): a run of at least three rows of two or
+  more cells is a table, its first row the head; a column is a head's cell
+  and the cells aligned below it. Each cell of a column with personal data
+  below the head has its boxes filled, wrapped lines and all. The corpus
+  draws an account's bookings in a grid, `de/png/bookings`.
 - `veilq-eval check` counts cells filled for their column that no truth
   explains apart (`fills`, `column fill …`), not as false findings
   (ADR-0088). The corpus has an account's bookings, `de/csv/bookings`,

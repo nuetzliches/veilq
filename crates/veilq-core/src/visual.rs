@@ -156,6 +156,35 @@ struct Page {
 }
 
 fn page(lines: &[Line]) -> Page {
+    let rows = rows(lines);
+    let mut text = String::new();
+    let mut chars = Vec::new();
+    for (i, row) in rows.iter().enumerate() {
+        if i > 0 {
+            text.push('\n');
+        }
+        for (j, (_, cell)) in row.iter().enumerate() {
+            if j > 0 {
+                text.push_str("  ");
+            }
+            for (k, l) in cell.iter().enumerate() {
+                if k > 0 {
+                    text.push(' ');
+                }
+                let base = text.len();
+                text.push_str(&l.text);
+                chars.extend(l.chars.iter().map(|(s, e, r)| (base + s, base + e, *r)));
+            }
+        }
+    }
+    Page { text, chars }
+}
+
+/// A cell of a picture's row: its box and its lines, top to bottom.
+type PageCell<'a> = (Rect, Vec<&'a Line>);
+
+/// The rows of a picture, top to bottom, each with its cells left to right.
+fn rows(lines: &[Line]) -> Vec<Vec<PageCell<'_>>> {
     // Cells first: a table cell wraps its text into lines stacked closely,
     // and a row of the page would cut it (`BHS Bad` / `Homburger` /
     // `Servicegesellschaft` beside one-line cells): the middle line, read
@@ -179,7 +208,7 @@ fn page(lines: &[Line]) -> Page {
         .map(|c| (c.iter().skip(1).fold(c[0].rect, |r, l| r.union(&l.rect)), c))
         .collect();
     // Rows: cells whose vertical middles fall into each other's height.
-    let mut rows: Vec<Vec<(Rect, Vec<&Line>)>> = Vec::new();
+    let mut rows: Vec<Vec<PageCell>> = Vec::new();
     for cell in cells {
         let best = rows
             .iter()
@@ -192,28 +221,124 @@ fn page(lines: &[Line]) -> Page {
             None => rows.push(vec![cell]),
         }
     }
-    let mut text = String::new();
-    let mut chars = Vec::new();
-    for (i, row) in rows.iter_mut().enumerate() {
+    for row in &mut rows {
         row.sort_by_key(|(r, _)| r.x);
-        if i > 0 {
-            text.push('\n');
-        }
-        for (j, (_, cell)) in row.iter().enumerate() {
-            if j > 0 {
-                text.push_str("  ");
-            }
-            for (k, l) in cell.iter().enumerate() {
-                if k > 0 {
-                    text.push(' ');
-                }
-                let base = text.len();
-                text.push_str(&l.text);
-                chars.extend(l.chars.iter().map(|(s, e, r)| (base + s, base + e, *r)));
-            }
-        }
     }
-    Page { text, chars }
+    rows
+}
+
+/// The fewest rows of a picture's table, its head among them (ADR-0090).
+const TABLE_ROWS: usize = 3;
+
+/// The cells of a picture's columns with personal data (ADR-0090), each to
+/// be filled whole: a candidate of the detector `column` over the cell's
+/// text, with the boxes of its lines and the text. A table is a run of at
+/// least [`TABLE_ROWS`] rows of two or more cells, the first its head; a
+/// column is a head's cell and the cells below aligned with it. A column at
+/// least `min_cells` and `min_share` of whose cells hold a finding of
+/// personal data (`found`, by their boxes) has its other cells filled; a
+/// cell its own findings cover already is left to them.
+fn column_fills(
+    tables: &crate::policy::Tables,
+    lines: &[Line],
+    found: &[Read],
+    w: u32,
+    h: u32,
+) -> Vec<Read> {
+    use crate::engine::{COLUMN_DETECTOR, COLUMN_TYPES};
+    if !tables.whole_column {
+        return Vec::new();
+    }
+    let personal: Vec<(&crate::detect::Candidate, &Vec<Rect>)> = found
+        .iter()
+        .filter(|(c, _, _)| COLUMN_TYPES.contains(&c.entity.as_str()))
+        .map(|(c, r, _)| (c, r))
+        .collect();
+    let meets = |a: &Rect, b: &Rect| {
+        a.x < b.right() && b.x < a.right() && a.y < b.bottom() && b.y < a.bottom()
+    };
+    let rows = rows(lines);
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < rows.len() {
+        // A run of rows of two or more cells.
+        let end = (i..rows.len())
+            .find(|&j| rows[j].len() < 2)
+            .unwrap_or(rows.len());
+        if end - i < TABLE_ROWS {
+            i = end.max(i + 1);
+            continue;
+        }
+        let head = &rows[i];
+        for (head_cell, _) in head {
+            let cells: Vec<&PageCell> = rows[i + 1..end]
+                .iter()
+                .flat_map(|row| row.iter())
+                .filter(|(r, _)| r.x < head_cell.right() && head_cell.x < r.right())
+                .filter(|(r, _)| aligned(head_cell, r))
+                .collect();
+            // Per cell, the types of the findings on it.
+            let on: Vec<Vec<&crate::detect::Candidate>> = cells
+                .iter()
+                .map(|(_, ls)| {
+                    personal
+                        .iter()
+                        .filter(|(_, rs)| rs.iter().any(|f| ls.iter().any(|l| meets(f, &l.rect))))
+                        .map(|(c, _)| *c)
+                        .collect()
+                })
+                .collect();
+            let hits = on.iter().filter(|o| !o.is_empty()).count();
+            if hits < tables.min_cells || (hits as f32) < tables.min_share * cells.len() as f32 {
+                continue;
+            }
+            let mut counts: std::collections::BTreeMap<&str, usize> = Default::default();
+            for c in on.iter().flatten() {
+                *counts.entry(c.entity.as_str()).or_default() += 1;
+            }
+            let Some(column) = counts
+                .iter()
+                .max_by(|a, b| a.1.cmp(b.1).then(b.0.cmp(a.0)))
+                .and_then(|(e, _)| EntityType::new(e).ok())
+            else {
+                continue;
+            };
+            for ((_, ls), own) in cells.iter().zip(&on) {
+                let rects: Vec<Rect> = ls.iter().map(|l| grown(&l.rect, w, h)).collect();
+                let done: Vec<Rect> = own
+                    .iter()
+                    .flat_map(|c| {
+                        personal
+                            .iter()
+                            .filter(move |(p, _)| std::ptr::eq(*p, *c))
+                            .flat_map(|(_, r)| r.iter().copied())
+                    })
+                    .collect();
+                if rects.iter().all(|r| covered(r, done.iter())) {
+                    continue;
+                }
+                let text: String = ls
+                    .iter()
+                    .map(|l| l.text.as_str())
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                let entity = own
+                    .iter()
+                    .max_by_key(|c| c.end - c.start)
+                    .map_or(column.clone(), |c| c.entity.clone());
+                let candidate = crate::detect::Candidate {
+                    start: 0,
+                    end: text.len(),
+                    entity,
+                    confidence: 1.0,
+                    detector: COLUMN_DETECTOR.into(),
+                };
+                out.push((candidate, rects, Some(text.into())));
+            }
+        }
+        i = end;
+    }
+    out
 }
 
 /// Whether `l` continues `above` in the same cell or paragraph: right below
@@ -984,6 +1109,9 @@ fn candidates(
             out.push((c, rects, Some(text.clone())));
         }
     }
+    // The cells of a table's columns with personal data (ADR-0090).
+    let fills = column_fills(&engine.policy().tables, &first, &out, w, h);
+    out.extend(fills);
     let marks = likely_false(engine, &out, (w, h));
     Ok(out
         .into_iter()
@@ -2368,6 +2496,46 @@ mod tests {
             unmarked("Kanzlei Muster · Lindenweg 12 · 28195 Bremen"),
             None
         );
+    }
+
+    #[test]
+    fn a_pictures_column_with_personal_data_is_filled_whole() {
+        // ADR-0090: a table of four rows; two of three cells of `kontakt`
+        // hold an e-mail address, the third a word no detector reads. The
+        // column's cells are filled, its head and the amounts beside stay.
+        let table = |third: &str, second: &str| {
+            [
+                line("kontakt", 0, 100),
+                line("betrag", 400, 100),
+                line("mira.albers@example.org", 0, 140),
+                line("12,00", 400, 140),
+                line(third, 0, 180),
+                line("8,50", 400, 180),
+                line(second, 0, 220),
+                line("3,10", 400, 220),
+            ]
+        };
+        let fills = |engine: &Engine, lines: &[Line]| -> Vec<Vec<Rect>> {
+            candidates(engine, lines, 1000, 400, false)
+                .unwrap()
+                .into_iter()
+                .filter(|(c, _, _)| c.detector == crate::engine::COLUMN_DETECTOR)
+                .map(|(_, rects, _)| rects)
+                .collect()
+        };
+        let engine = Engine::new(&crate::Policy::default(), None, b"test", None).unwrap();
+        let found = fills(&engine, &table("folgt", "jonas.brandt@example.org"));
+        assert_eq!(found.len(), 1, "{found:?}");
+        let r = &found[0][0];
+        assert!(r.y < 180 && r.bottom() > 190 && r.x < 10, "{r:?}");
+        // One finding in three cells fills nothing.
+        let found = fills(&engine, &table("folgt", "offen"));
+        assert!(found.is_empty(), "{found:?}");
+        // Switched off, each cell keeps its own findings.
+        let policy = crate::Policy::parse("version = 1\n[tables]\nwhole_column = false\n").unwrap();
+        let off = Engine::new(&policy, None, b"test", None).unwrap();
+        let found = fills(&off, &table("folgt", "jonas.brandt@example.org"));
+        assert!(found.is_empty(), "{found:?}");
     }
 
     #[test]

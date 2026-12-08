@@ -2247,7 +2247,7 @@ pub(crate) fn fill_cell(text: &str, found: &mut Vec<Candidate>, column: &EntityT
 
 /// The types whose findings make a column one with personal data
 /// (ADR-0088): a person, how to reach or find them, and their numbers.
-const COLUMN_TYPES: &[&str] = &[
+pub(crate) const COLUMN_TYPES: &[&str] = &[
     "PERSON",
     "ADDRESS",
     "EMAIL_ADDRESS",
