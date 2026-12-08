@@ -128,3 +128,4 @@ keep it to about a page.
 | [0086](0086-a-word-before-surname-and-comma-is-not-learned.md) | A word before "Surname, Given" is not learned | Accepted |
 | [0087](0087-precision-counts-each-truth-once.md) | Precision counts each truth once | Accepted |
 | [0088](0088-a-column-with-personal-data-is-filled-whole.md) | A column with personal data is filled whole | Accepted |
+| [0089](0089-a-spreadsheets-column-with-personal-data-is-filled-whole.md) | A spreadsheet's column with personal data is filled whole | Accepted |

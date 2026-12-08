@@ -184,6 +184,14 @@ pub fn process(engine: &Engine, input: &[u8], apply: bool) -> Result<Outcome, Er
     };
     let names: Vec<String> = entries.iter().map(|e| e.0.clone()).collect();
     let mut workbook = Workbook::read(&entries)?;
+    // A workbook's columns (ADR-0088): scanned once to find its columns
+    // with personal data, then run again with them filled whole.
+    if engine.wants_columns() && !workbook.sheets.is_empty() {
+        let scan = engine.scanning_columns();
+        let found = process(&scan, input, false)?.findings;
+        let columns = workbook.columns(&scan, &entries, &found)?;
+        return process(&engine.with_columns(columns), input, apply);
+    }
     // Before any sheet is read: a renamed sheet is reported by its new name.
     let mut workbook_edits = Some(workbook.names(engine, &entries, apply, &mut out)?);
     // Read when the first table or pivot cache's definition comes, after
@@ -850,7 +858,7 @@ pub(crate) fn edit_segment(
     edits: &mut Vec<(Range<usize>, String)>,
 ) -> Result<Vec<Candidate>, Error> {
     let text = seg.text();
-    let mut found: Vec<Candidate> = match seg.forced {
+    let found: Vec<Candidate> = match seg.forced {
         Some(entity) if !text.trim().is_empty() => vec![Candidate {
             start: 0,
             end: text.len(),
@@ -861,6 +869,19 @@ pub(crate) fn edit_segment(
         Some(_) => Vec::new(),
         None => engine.findings(&text, &seg.context)?,
     };
+    edit_found(engine, seg, found, apply, out, edits)
+}
+
+/// [`edit_segment`] with the findings in the segment given.
+fn edit_found(
+    engine: &Engine,
+    seg: &Segment,
+    mut found: Vec<Candidate>,
+    apply: bool,
+    out: &mut Outcome,
+    edits: &mut Vec<(Range<usize>, String)>,
+) -> Result<Vec<Candidate>, Error> {
+    let text = seg.text();
     if found.is_empty() {
         return Ok(found);
     }
@@ -1588,6 +1609,82 @@ impl Workbook {
         self.shared.get(i).map(Segment::text).unwrap_or_default()
     }
 
+    /// The text a cell shows: its shared string, inline string or value.
+    fn cell_text(&self, c: &Cell) -> String {
+        match c.t.as_deref() {
+            Some("s") => c
+                .value
+                .as_ref()
+                .and_then(|v| v.1.trim().parse().ok())
+                .map(|i| self.shared_text(i)),
+            _ => c
+                .inline
+                .as_ref()
+                .map(|p| p.iter().map(|x| x.text.as_str()).collect())
+                .or(c.value.as_ref().map(|v| v.1.clone())),
+        }
+        .unwrap_or_default()
+    }
+
+    /// The key of a sheet's column (ADR-0088), by the sheet's part.
+    fn column_key(part: &str, column: u64) -> String {
+        format!("xlsx:{part}:{column}")
+    }
+
+    /// The columns with personal data of the sheets (ADR-0088), from the
+    /// findings of a scan by `scan`: the sheets named as that scan named
+    /// them, renamed or not.
+    fn columns(
+        &self,
+        scan: &Engine,
+        entries: &[(String, Vec<u8>, CompressionMethod)],
+        found: &[Finding],
+    ) -> Result<HashMap<String, EntityType>, Error> {
+        let mut named = Self::read(entries)?;
+        let mut sink = Outcome {
+            output: Vec::new(),
+            findings: Vec::new(),
+            mapping: Vec::new(),
+            review_reasons: Vec::new(),
+            weak_lines: Vec::new(),
+            removed_headers: 0,
+        };
+        named.names(scan, entries, false, &mut sink)?;
+        let parts: HashMap<&str, &str> = named
+            .sheets
+            .iter()
+            .map(|(part, shown)| (shown.as_str(), part.as_str()))
+            .collect();
+        let mut counts: HashMap<String, usize> = HashMap::new();
+        for (part, data, _) in entries.iter().filter(|e| self.is_sheet(&e.0)) {
+            let s =
+                std::str::from_utf8(data).map_err(|_| error(format!("{part} is not UTF-8 XML")))?;
+            let tokens = xml::tokenize(s)?;
+            for c in cells(s, &tokens) {
+                if c.row > 1 && !self.cell_text(&c).trim().is_empty() {
+                    *counts.entry(Self::column_key(part, c.column)).or_default() += 1;
+                }
+            }
+        }
+        Ok(crate::engine::sensitive_columns_by(
+            found,
+            &counts,
+            &scan.policy().tables,
+            |location| match location {
+                Location::Cell {
+                    sheet: Some(sheet),
+                    row,
+                    column,
+                    ..
+                } if *row > 1 => {
+                    let part = parts.get(sheet.as_str())?;
+                    Some((Self::column_key(part, *column), format!("{row}")))
+                }
+                _ => None,
+            },
+        ))
+    }
+
     /// A worksheet: inline strings, formula results and numbers with their
     /// column's name as context; shared strings are noted for later.
     fn sheet(
@@ -1644,6 +1741,44 @@ impl Workbook {
                         c.reference,
                         found[0].entity.as_str()
                     )));
+                }
+            }
+            // A cell of a column with personal data (ADR-0088) is filled
+            // whole as a cell of its own, an inline string: a shared string
+            // it shows stays where other cells show it.
+            if let Some(entity) = engine.column(&Self::column_key(name, c.column))
+                && c.row > 1
+            {
+                let text = self.cell_text(&c);
+                let mut found = engine.findings(&text, &context)?;
+                crate::engine::fill_cell(&text, &mut found, entity);
+                if found
+                    .iter()
+                    .any(|f| f.detector == crate::engine::COLUMN_DETECTOR)
+                {
+                    if c.formula.is_some() {
+                        return Err(error(format!(
+                            "{sheet}!{}: a formula in a column with personal data; veilq does not rewrite formulas",
+                            c.reference
+                        )));
+                    }
+                    let seg = Segment {
+                        pieces: vec![Piece {
+                            raw: None,
+                            text,
+                            space_tag: None,
+                        }],
+                        context,
+                        forced: None,
+                        place,
+                        rewrite: Some(Rewrite::Cell(CellRewrite {
+                            element: c.element.clone(),
+                            reference: c.reference.clone(),
+                            style: c.style.clone(),
+                        })),
+                    };
+                    edit_found(engine, &seg, found, apply, out, &mut edits)?;
+                    continue;
                 }
             }
             match (c.t.as_deref(), &c.value, &c.inline) {
@@ -2097,6 +2232,68 @@ mod tests {
         }
         assert!(all.contains("<dc:title>Vertrag</dc:title>"));
         assert!(r.findings.iter().any(|f| f.detector == "metadata"));
+    }
+
+    #[test]
+    fn an_xlsx_column_with_personal_data_is_filled_whole() {
+        // ADR-0088: two of three cells of `kontakt` hold an e-mail address,
+        // the third a shared string (`folgt`) that `status` shows too. The
+        // column is filled whole, its head stays; `folgt` in `status` stays,
+        // and so does the number column.
+        let wb = r#"<workbook xmlns:r="r"><sheets><sheet name="Liste" sheetId="1" r:id="rId1"/></sheets></workbook>"#;
+        let rels = r#"<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>"#;
+        let sst = r#"<sst><si><t>kontakt</t></si><si><t>status</t></si><si><t>mira.albers@example.org</t></si><si><t>folgt</t></si><si><t>jonas.brandt@example.org</t></si></sst>"#;
+        let sheet = |third: &str| {
+            format!(
+                r#"<worksheet><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c><c r="C1" t="inlineStr"><is><t>betrag</t></is></c></row><row r="2"><c r="A2" t="s"><v>2</v></c><c r="B2" t="s"><v>3</v></c><c r="C2"><v>12.5</v></c></row><row r="3">{third}<c r="B3" t="s"><v>3</v></c><c r="C3"><v>8</v></c></row><row r="4"><c r="A4" t="inlineStr"><is><t>jonas.brandt@example.org</t></is></c><c r="B4" t="inlineStr"><is><t>ok</t></is></c><c r="C4"><v>3.1</v></c></row></sheetData></worksheet>"#
+            )
+        };
+        let book = |third: &str| {
+            zip(&[
+                ("xl/workbook.xml", wb.as_bytes()),
+                ("xl/_rels/workbook.xml.rels", rels.as_bytes()),
+                ("xl/sharedStrings.xml", sst.as_bytes()),
+                ("xl/worksheets/sheet1.xml", sheet(third).as_bytes()),
+            ])
+        };
+        let input = book(r#"<c r="A3" t="s"><v>3</v></c>"#);
+        let r = process(&default_engine(), &input, true).unwrap();
+        let s = unzip(&r.output, "xl/worksheets/sheet1.xml");
+        assert!(
+            s.contains(r#"<c r="A3" t="inlineStr"><is><t xml:space="preserve">&lt;EMAIL_ADDRESS&gt;</t></is></c>"#),
+            "{s}"
+        );
+        assert!(s.contains(r#"<c r="B3" t="s"><v>3</v></c>"#), "{s}");
+        assert!(s.contains(r#"<c r="C3"><v>8</v></c>"#), "{s}");
+        let sst_out = unzip(&r.output, "xl/sharedStrings.xml");
+        assert!(sst_out.contains("<t>folgt</t>"), "{sst_out}");
+        assert!(sst_out.contains("<t>kontakt</t>"), "{sst_out}");
+        assert!(
+            r.findings.iter().any(|f| f.detector == "column"
+                && f.location
+                    == Location::Cell {
+                        sheet: Some("Liste".into()),
+                        row: 3,
+                        column: 1,
+                        start: 0,
+                        end: 5,
+                    }),
+            "{:?}",
+            r.findings
+        );
+        // A formula the column would fill: Excel would compute it again.
+        let input = book(r#"<c r="A3" t="str"><f>B2</f><v>folgt</v></c>"#);
+        let Err(e) = process(&default_engine(), &input, true) else {
+            panic!("a formula the column fills must fail");
+        };
+        assert!(e.to_string().contains("Liste!A3"), "{e}");
+        // Switched off, each cell keeps its own findings.
+        let policy = crate::Policy::parse("version = 1\n[tables]\nwhole_column = false\n").unwrap();
+        let off = Engine::new(&policy, None, b"s", None).unwrap();
+        let input = book(r#"<c r="A3" t="s"><v>3</v></c>"#);
+        let r = process(&off, &input, true).unwrap();
+        let s = unzip(&r.output, "xl/worksheets/sheet1.xml");
+        assert!(s.contains(r#"<c r="A3" t="s"><v>3</v></c>"#), "{s}");
     }
 
     #[test]
