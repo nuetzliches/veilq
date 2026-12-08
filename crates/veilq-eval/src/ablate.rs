@@ -200,6 +200,7 @@ mod tests {
                 truth: 4,
                 covered,
                 typed: covered,
+                hit: covered,
                 false_positives: fp,
             },
         );
