@@ -1403,6 +1403,163 @@ pub(super) fn bookings_png(r: &mut Rng) -> (Vec<u8>, Vec<Truth>) {
     (png(&c.img), c.truth)
 }
 
+/// The journal of a case file in an application (ADR-0091): a tool bar of
+/// icons, a column of icons per entry (a flag, an arrow in or out, a
+/// letter), the staff's initials, a subject that names a party in some
+/// rows, and one row highlighted as selected. Only the parties are personal
+/// data; the icons and initials are none.
+pub(super) fn journal_png(r: &mut Rng) -> (Vec<u8>, Vec<Truth>) {
+    const ROW: f32 = 30.0;
+    let rows = 9;
+    let (w, h) = (1100, 90 + rows * ROW as u32);
+    let mut c = Canvas::new(w, h, [255, 255, 255]);
+    c.lit(14.0, 12.0, 16.0, "Akte – Journal", INK);
+    // The tool bar: search, history, reload, help, a menu's arrow.
+    for (i, kind) in [
+        Icon::Rings,
+        Icon::Ring,
+        Icon::Ring,
+        Icon::Ring,
+        Icon::Chevron,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        icon(&mut c, kind, w - 200 + 36 * i as u32, 12, MUTED);
+    }
+    for (title, x) in [
+        ("Datum", 60.0),
+        ("Kürzel", 170.0),
+        ("Betreff", 260.0),
+        ("Art", 900.0),
+    ] {
+        c.lit(x, 50.0, 12.0, title, INK);
+    }
+    c.rect(0, 70, w, 1, [210, 213, 220]);
+    let selected = 1 + r.below(rows as u64 - 2) as u32;
+    for i in 0..rows {
+        let y = 80.0 + i as f32 * ROW;
+        if i == selected {
+            c.rect(0, y as u32 - 7, w, ROW as u32, [204, 228, 247]);
+        }
+        let kind = [Icon::Flag, Icon::In, Icon::Out, Icon::Letter][r.below(4) as usize];
+        icon(&mut c, kind, 18, y as u32 - 2, [70, 110, 170]);
+        c.lit(
+            60.0,
+            y,
+            12.0,
+            &format!("{:02}.{:02}.2026", 1 + r.below(28), 1 + r.below(12)),
+            INK,
+        );
+        let initials: String = (0..3).map(|_| (b'A' + r.below(26) as u8) as char).collect();
+        c.lit(170.0, y, 12.0, &initials, INK);
+        let p = Person::de(r);
+        let art = match r.below(4) {
+            0 => {
+                let end = c.lit(260.0, y, 12.0, "Schreiben an ", INK);
+                c.pii("PERSON", end, y, 12.0, &p.name(), INK);
+                "Brief"
+            }
+            1 => {
+                let end = c.lit(260.0, y, 12.0, "Telefonat mit ", INK);
+                c.pii("PERSON", end, y, 12.0, &p.name(), INK);
+                "Notiz"
+            }
+            2 => {
+                c.lit(
+                    260.0,
+                    y,
+                    12.0,
+                    r.pick(&[
+                        "Unterlagen vollständig eingegangen - Prüfung beginnt",
+                        "Frist zur Stellungnahme notiert",
+                        "Vergleichsangebot an alle Gläubiger versandt",
+                    ]),
+                    INK,
+                );
+                "Vermerk"
+            }
+            _ => {
+                c.lit(260.0, y, 12.0, "Akte angelegt", INK);
+                "System"
+            }
+        };
+        c.lit(900.0, y, 12.0, art, INK);
+    }
+    (png(&c.img), c.truth)
+}
+
+/// The icons an application draws beside its text.
+#[derive(Clone, Copy)]
+enum Icon {
+    /// Two rings side by side, a pair of binoculars.
+    Rings,
+    Ring,
+    Chevron,
+    Flag,
+    In,
+    Out,
+    Letter,
+}
+
+/// `kind` drawn in a box of 18 pixels with its top left at `x`, `y`.
+fn icon(c: &mut Canvas, kind: Icon, x: u32, y: u32, color: [u8; 3]) {
+    let ring = |c: &mut Canvas, cx: f32, cy: f32, radius: f32| {
+        for yy in 0..18 {
+            for xx in 0..18 {
+                let d = ((xx as f32 - cx).powi(2) + (yy as f32 - cy).powi(2)).sqrt();
+                if d <= radius && d >= radius - 2.0 {
+                    c.rect(x + xx, y + yy, 1, 1, color);
+                }
+            }
+        }
+    };
+    match kind {
+        Icon::Rings => {
+            ring(c, 4.5, 11.0, 4.5);
+            ring(c, 13.5, 11.0, 4.5);
+            c.rect(x + 3, y + 3, 3, 5, color);
+            c.rect(x + 12, y + 3, 3, 5, color);
+        }
+        Icon::Ring => {
+            ring(c, 9.0, 9.0, 8.0);
+            c.rect(x + 8, y + 5, 2, 5, color);
+        }
+        Icon::Chevron => {
+            for i in 0..6 {
+                c.rect(x + 4 + i, y + 7 + i, 2, 1, color);
+                c.rect(x + 14 - i, y + 7 + i, 2, 1, color);
+            }
+        }
+        Icon::Flag => {
+            c.rect(x + 3, y, 2, 18, color);
+            c.rect(x + 5, y + 1, 11, 1, color);
+            c.rect(x + 5, y + 8, 11, 1, color);
+            c.rect(x + 15, y + 1, 1, 8, color);
+        }
+        Icon::In | Icon::Out => {
+            for i in 0..8 {
+                let (tip, len) = if matches!(kind, Icon::In) {
+                    (x + 2 + i, 1)
+                } else {
+                    (x + 15 - i, 1)
+                };
+                c.rect(tip, y + 9 - i, len, 2 * i + 1, color);
+            }
+        }
+        Icon::Letter => {
+            c.rect(x, y + 3, 18, 1, color);
+            c.rect(x, y + 15, 18, 1, color);
+            c.rect(x, y + 3, 1, 13, color);
+            c.rect(x + 17, y + 3, 1, 13, color);
+            for i in 0..9 {
+                c.rect(x + i, y + 3 + i * 2 / 3, 1, 1, color);
+                c.rect(x + 17 - i, y + 3 + i * 2 / 3, 1, 1, color);
+            }
+        }
+    }
+}
+
 /// `jpeg` with an EXIF segment: a camera's make and model.
 fn with_exif(jpeg: &[u8]) -> Vec<u8> {
     // TIFF, little endian, one IFD with Make (0x010f) as an ASCII string.

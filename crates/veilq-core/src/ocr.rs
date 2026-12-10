@@ -56,6 +56,16 @@ const UNREAD: f32 = 0.25;
 /// How far apart a second reading as handwriting may be from the first
 /// ([`Line::agrees`], ADR-0072).
 const APART: f32 = 0.5;
+/// How near a second reading must come to the first, in letters and digits
+/// with case aside, for the line to count as read (ADR-0091). Measured on a
+/// screenshot of an application: lines read well but for one letter came
+/// back from the second reading 0 to 1/8 apart (a highlighted row, a column
+/// of initials); a row of icons read as letters came back 1/5 apart and
+/// more, small print read badly much further.
+const NEAR: f32 = 0.15;
+/// The letters and digits a line needs to be read badly at all: fewer hold
+/// no personal data, and an icon is mostly read as one or two (ADR-0091).
+const LETTERS: usize = 3;
 /// The rows at a picture's top and bottom edge read again for a line the
 /// edge cuts (ADR-0059).
 const EDGE_STRIP: u32 = 48;
@@ -225,12 +235,24 @@ pub struct Line {
     /// Read again in black and white ([`Ocr::contrast`], ADR-0067): a second
     /// reading of a line read badly, beside it.
     pub contrast: bool,
+    /// A second reading of this line came near it ([`Line::near`],
+    /// ADR-0091): two readings agree, and the line counts as read.
+    pub confirmed: bool,
 }
 
 impl Line {
     /// The boxes of the letters and digits read badly (below [`WEAK`]); none
-    /// in a line of one character, which is mostly an icon or a cursor.
+    /// in a line of fewer than [`LETTERS`] letters and digits, which is
+    /// mostly an icon or a cursor (ADR-0091).
     pub fn weak(&self) -> impl Iterator<Item = &Rect> {
+        let many = self.letters() >= LETTERS;
+        self.read_badly().filter(move |_| many)
+    }
+
+    /// The boxes of the letters and digits read badly, in a line of more
+    /// than one character: what is left of a line the picture's edge cuts
+    /// may be a few letters of a longer one (ADR-0059).
+    pub fn read_badly(&self) -> impl Iterator<Item = &Rect> {
         let many = self.chars.len() > 1;
         self.chars
             .iter()
@@ -249,14 +271,37 @@ impl Line {
     /// a printed line OCR read well but for a letter came back from the
     /// recogniser of handwriting as a row of digits.
     pub fn agrees(&self, second: &str) -> bool {
-        let letters = self
-            .chars
-            .iter()
-            .filter(|(start, end, _)| self.text[*start..*end].chars().all(char::is_alphanumeric))
-            .count();
-        let unread = self.weak().count() as f32 >= UNREAD * letters as f32;
+        let unread = self.weak().count() as f32 >= UNREAD * self.letters() as f32;
         let bare = |s: &str| s.chars().filter(|c| !c.is_whitespace()).collect::<String>();
         unread || apart(&bare(&self.text), &bare(second)) <= APART
+    }
+
+    /// Whether this line is read badly and no second reading confirmed it:
+    /// the lines the policy's `[picture] low_confidence` speaks of.
+    pub fn unread(&self) -> bool {
+        !self.confirmed && self.weak().next().is_some()
+    }
+
+    /// Whether `second`, this line read again, comes near this reading
+    /// (ADR-0091): their letters and digits, case aside, at most [`NEAR`]
+    /// apart.
+    pub fn near(&self, second: &str) -> bool {
+        let bare = |s: &str| {
+            s.chars()
+                .filter(|c| c.is_alphanumeric())
+                .flat_map(char::to_lowercase)
+                .collect::<String>()
+        };
+        let (a, b) = (bare(&self.text), bare(second));
+        !a.is_empty() && apart(&a, &b) <= NEAR
+    }
+
+    /// The characters of this line that are letters or digits.
+    fn letters(&self) -> usize {
+        self.chars
+            .iter()
+            .filter(|(start, end, _)| self.text[*start..*end].chars().all(char::is_alphanumeric))
+            .count()
     }
 }
 
@@ -355,18 +400,23 @@ impl Ocr {
         }
         // A line read badly is read again from its box in black and white,
         // and both readings are kept (ADR-0067); as many as for handwriting.
+        // A second reading that comes near the first confirms it (ADR-0091).
+        let weak: Vec<usize> = (0..lines.len())
+            .filter(|&i| lines[i].weak().next().is_some())
+            .take(HTR_LINES)
+            .collect();
         let mut again = Vec::new();
         if contrast {
-            for l in lines
-                .iter()
-                .filter(|l| l.weak().next().is_some())
-                .take(HTR_LINES)
-            {
+            for &i in &weak {
+                let l = &lines[i];
                 if let Some(c) = self.contrast(img, l.rect)?
                     && !c.text.trim().is_empty()
-                    && c.text != l.text
                 {
-                    again.push(c);
+                    let near = l.near(&c.text);
+                    if c.text != l.text {
+                        again.push(c);
+                    }
+                    lines[i].confirmed |= near;
                 }
             }
         }
@@ -379,19 +429,19 @@ impl Ocr {
             // At most so many per reading: a picture of thin, wide noise
             // made thousands of calls (security review before 0.7.0). The
             // lines past them stay read badly, as the policy says.
-            for l in lines
-                .iter()
-                .filter(|l| l.weak().next().is_some())
-                .take(HTR_LINES)
-            {
+            for &i in &weak {
+                let l = &lines[i];
                 // A reading far from one OCR made well is no handwriting
                 // (ADR-0072).
                 if let Some(h) = htr.recognise(img, l.rect)?
                     && !h.text.trim().is_empty()
-                    && h.text != l.text
                     && l.agrees(&h.text)
                 {
-                    second.push(h);
+                    let near = l.near(&h.text);
+                    if h.text != l.text {
+                        second.push(h);
+                    }
+                    lines[i].confirmed |= near;
                 }
             }
             lines.extend(second);
@@ -499,6 +549,7 @@ impl Ocr {
                     cut: true,
                     handwriting: false,
                     contrast: false,
+                    confirmed: false,
                 },
             });
         }
@@ -717,6 +768,7 @@ fn decode(
         cut: false,
         handwriting: false,
         contrast: false,
+        confirmed: false,
     })
 }
 
@@ -1332,6 +1384,7 @@ mod tests {
             cut: false,
             handwriting: false,
             contrast: false,
+            confirmed: false,
         }
     }
 

@@ -12,6 +12,13 @@ Notable changes per release. The format follows
   `1 − false / (false + hit)`, each truth a finding touches once. A box
   that only doubles a right one no longer counts. The gates' precision
   floors move to what main reaches with it over the held-out seeds.
+- A line OCR read badly is filled under `legal` (or noted for review) only
+  when no second reading confirms it (ADR-0091): its reading in black and
+  white or as handwriting within 0.15 of it, in letters and digits with
+  case aside, makes it read. A line of fewer than three letters and digits
+  (mostly an icon) is read badly nowhere. What is left of a line the
+  picture's edge cuts is filled as before. The corpus draws a case file's
+  journal with icons and a highlighted row, `de/png/journal`.
 
 ### Added
 

@@ -1469,6 +1469,15 @@ pub fn corpus(seed: u64) -> Vec<Doc> {
         content,
         truth,
     });
+    // A case file's journal with icons and a highlighted row (ADR-0091),
+    // from a stream of its own.
+    let mut r = Rng::new(seed ^ 0x10C0_9000_0000_0000);
+    let (content, truth) = visual::journal_png(&mut r);
+    docs.push(Doc {
+        path: "de/png/journal-1.png".to_owned(),
+        content,
+        truth,
+    });
     // Forms filled in by hand (#59), from a stream of their own, in a track
     // of their own: `check` reads them only when asked (`--only
     // handwriting`), against a gate of their own.
