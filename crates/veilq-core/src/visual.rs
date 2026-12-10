@@ -1472,8 +1472,13 @@ fn unread(
     // A reading as handwriting or in black and white (ADR-0067) is of a line
     // read badly already: that line stands for all of them.
     for l in lines.iter().filter(|l| !l.handwriting && !l.contrast) {
-        let weak = l.weak().any(|r| !covered(r, new.iter()));
-        let cut = l.cut && (weak || (l.text.trim().is_empty() && !covered(&l.rect, new.iter())));
+        // A line two readings agree on is read, and an icon read as a letter
+        // or two is none (ADR-0091); a cut line is no whole one whatever its
+        // readings say.
+        let weak = l.unread() && l.weak().any(|r| !covered(r, new.iter()));
+        let cut = l.cut
+            && (l.read_badly().any(|r| !covered(r, new.iter()))
+                || (l.text.trim().is_empty() && !covered(&l.rect, new.iter())));
         if !weak && !cut {
             continue;
         }
@@ -2084,6 +2089,7 @@ mod tests {
             cut: false,
             handwriting: false,
             contrast: false,
+            confirmed: false,
         }
     }
 
@@ -3293,5 +3299,64 @@ mod tests {
         let (r, _) = run(&engine("[picture]\nlow_confidence = \"error\""));
         let err = r.unwrap_err().to_string();
         assert!(err.contains("120x20 at 10,40"), "{err}");
+    }
+
+    #[test]
+    fn an_icon_or_a_line_two_readings_agree_on_is_not_filled_as_unread() {
+        let weak = |text: &str, at: &[usize]| {
+            let mut l = line(text, 10, 0);
+            for &i in at {
+                l.scores[i] = 0.3;
+            }
+            l
+        };
+        // An icon read as one or two letters or digits is read badly at
+        // nowhere; three are a line's.
+        for icon in ["Il", "B+", "4q ", "o."] {
+            assert_eq!(weak(icon, &[0, 1]).weak().count(), 0, "{icon}");
+        }
+        assert!(weak("418 K", &[4]).unread());
+
+        // A second reading near the first, letters and digits with case
+        // aside, confirms it; one far from it does not.
+        let row = weak("Termin bestätigt - Ihre Unterlagen folgen", &[19]);
+        assert!(row.near("Termin bestätigt - hre Unterlagen folgen."));
+        assert!(weak("Ablage zw", &[8]).near("Ablage Zw"));
+        assert!(weak("RT / MOV / PH..", &[13]).near("RT/MOVIPH..."));
+        assert!(!weak("OKM③U", &[0, 3]).near("#KM③U"));
+        assert!(!weak("48151 Wiesental", &[2, 9]).near("wi "));
+
+        let engine = Engine::new(
+            &crate::Policy::parse("version = 1\npurposes = [\"legal\"]").unwrap(),
+            None,
+            b"test",
+            None,
+        )
+        .unwrap();
+        let mut confirmed = row.clone();
+        confirmed.confirmed = true;
+        let icon = weak("Q8", &[0, 1]);
+        // What the picture's edge left of a line is filled as before.
+        let mut cut = weak("Il", &[0, 1]);
+        cut.rect.y = 60;
+        cut.cut = true;
+        let mut out = outcome();
+        let boxes = unread(
+            &engine,
+            &[confirmed, icon, row.clone(), cut.clone()],
+            &[],
+            &Band::WHOLE,
+            None,
+            (600, 200),
+            &mut out,
+        )
+        .unwrap();
+        // Only the row no second reading confirmed is filled, and the cut
+        // line.
+        assert_eq!(
+            boxes,
+            [grown(&row.rect, 600, 200), grown(&cut.rect, 600, 200)]
+        );
+        assert_eq!(out.findings.len(), 2);
     }
 }

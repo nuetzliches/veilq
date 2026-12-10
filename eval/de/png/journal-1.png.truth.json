@@ -1,0 +1,50 @@
+{
+  "version": 1,
+  "seed": 1,
+  "findings": [
+    {
+      "entity": "PERSON",
+      "location": {
+        "kind": "region",
+        "x": 317,
+        "y": 82,
+        "width": 61,
+        "height": 8
+      },
+      "value": "Wiebke Lorenz"
+    },
+    {
+      "entity": "PERSON",
+      "location": {
+        "kind": "region",
+        "x": 317,
+        "y": 112,
+        "width": 43,
+        "height": 8
+      },
+      "value": "Lena Kühn"
+    },
+    {
+      "entity": "PERSON",
+      "location": {
+        "kind": "region",
+        "x": 316,
+        "y": 172,
+        "width": 52,
+        "height": 8
+      },
+      "value": "Ida Friedrich"
+    },
+    {
+      "entity": "PERSON",
+      "location": {
+        "kind": "region",
+        "x": 318,
+        "y": 232,
+        "width": 57,
+        "height": 8
+      },
+      "value": "Hauke Becker"
+    }
+  ]
+}
