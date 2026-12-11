@@ -1,0 +1,39 @@
+{
+  "version": 1,
+  "seed": 1,
+  "findings": [
+    {
+      "entity": "PERSON",
+      "location": {
+        "kind": "region",
+        "x": 395,
+        "y": 198,
+        "width": 69,
+        "height": 8
+      },
+      "value": "Emilia Hoffmann"
+    },
+    {
+      "entity": "PERSON",
+      "location": {
+        "kind": "region",
+        "x": 204,
+        "y": 238,
+        "width": 49,
+        "height": 8
+      },
+      "value": "Frieda Haas"
+    },
+    {
+      "entity": "PERSON",
+      "location": {
+        "kind": "region",
+        "x": 249,
+        "y": 278,
+        "width": 45,
+        "height": 10
+      },
+      "value": "Jan Brandt"
+    }
+  ]
+}
