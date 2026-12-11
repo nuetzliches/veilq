@@ -19,6 +19,10 @@ Notable changes per release. The format follows
   (mostly an icon) is read badly nowhere. What is left of a line the
   picture's edge cuts is filled as before. The corpus draws a case file's
   journal with icons and a highlighted row, `de/png/journal`.
+- A picture's column is filled whole (ADR-0090) only from the cells that
+  stand under one of its head's cells (ADR-0092): a paragraph reaching
+  under two of them belongs to no column. The corpus draws a mail's
+  statement of fees with justified paragraphs below, `de/png/fees`.
 
 ### Added
 

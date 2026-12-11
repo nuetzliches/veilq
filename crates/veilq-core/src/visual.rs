@@ -276,6 +276,14 @@ fn column_fills(
                 .flat_map(|row| row.iter())
                 .filter(|(r, _)| r.x < head_cell.right() && head_cell.x < r.right())
                 .filter(|(r, _)| aligned(head_cell, r))
+                // A cell reaching under two of the head's cells (a
+                // paragraph across the table, ADR-0092) is no column's.
+                .filter(|(r, _)| {
+                    head.iter()
+                        .filter(|(o, _)| r.x < o.right() && o.x < r.right())
+                        .count()
+                        == 1
+                })
                 .collect();
             // Per cell, the types of the findings on it.
             let on: Vec<Vec<&crate::detect::Candidate>> = cells
@@ -2542,6 +2550,56 @@ mod tests {
         let off = Engine::new(&policy, None, b"test", None).unwrap();
         let found = fills(&off, &table("folgt", "jonas.brandt@example.org"));
         assert!(found.is_empty(), "{found:?}");
+    }
+
+    #[test]
+    fn a_paragraph_below_a_table_is_none_of_its_columns() {
+        // ADR-0092: a mail's table of fees, labels left and amounts right,
+        // and paragraphs below it, each beside an icon read as a cell and
+        // reaching from the labels' left to the amounts' right. Every
+        // paragraph names someone; the table holds no personal data.
+        let fees = |prose: &[(&str, u32)]| {
+            let mut lines = vec![
+                line("Gebuehr laut Vereinbarung", 40, 100),
+                line("1.250,00", 380, 100),
+                line("Zahlungen an Dritte", 40, 140),
+                line("0,00", 420, 140),
+                line("Summe der Raten", 40, 180),
+                line("- 400,00", 380, 180),
+                line("Rest", 40, 220),
+                line("850,00", 400, 220),
+            ];
+            for (k, (text, x)) in prose.iter().enumerate() {
+                let y = 260 + 40 * k as u32;
+                lines.push(line("[]", 0, y));
+                lines.push(line(text, *x, y));
+            }
+            lines
+        };
+        let engine = Engine::new(&crate::Policy::default(), None, b"test", None).unwrap();
+        let fills = |lines: &[Line]| -> Vec<Rect> {
+            candidates(&engine, lines, 1000, 800, false)
+                .unwrap()
+                .into_iter()
+                .filter(|(c, _, _)| c.detector == crate::engine::COLUMN_DETECTOR)
+                .flat_map(|(_, rects, _)| rects)
+                .collect()
+        };
+        // The paragraphs reach under both columns: no column's.
+        let found = fills(&fees(&[
+            ("Fragen bitte an mira.albers@example.org", 50),
+            ("oder an jonas.brandt@example.org senden", 50),
+            ("Kopie geht an ida.kroll@example.org heute", 50),
+        ]));
+        assert!(found.is_empty(), "{found:?}");
+        // Cells under the amounts alone are the amounts' column, as before
+        // (ADR-0090): the amounts are filled.
+        let found = fills(&fees(&[
+            ("030 5550123", 350),
+            ("040 5550187", 350),
+            ("089 5550142", 350),
+        ]));
+        assert!(found.iter().any(|r| r.x >= 370 && r.y < 240), "{found:?}");
     }
 
     #[test]

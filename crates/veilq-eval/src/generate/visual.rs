@@ -1489,6 +1489,85 @@ pub(super) fn journal_png(r: &mut Rng) -> (Vec<u8>, Vec<Truth>) {
     (png(&c.img), c.truth)
 }
 
+/// A mail's statement of fees (ADR-0092): a table of labels and amounts
+/// right aligned, and below it paragraphs, each beside a word in the
+/// margin, set flush with the amounts' right and reaching back under the
+/// labels. The paragraphs name the staff; the table holds no personal data
+/// and is no column of theirs.
+pub(super) fn fees_png(r: &mut Rng) -> (Vec<u8>, Vec<Truth>) {
+    const ROW: f32 = 28.0;
+    let (w, h) = (900, 380);
+    let mut c = Canvas::new(w, h, [255, 255, 255]);
+    c.lit(40.0, 14.0, 14.0, "Ihre Abrechnung im Überblick", INK);
+    let labels = [
+        "Gebühr laut Vereinbarung",
+        "Erstattungen an Sie",
+        "Zahlungen an Ihre Gläubiger",
+        "Gezahlte Raten gesamt",
+        "Offener Betrag",
+    ];
+    for (i, label) in labels.iter().enumerate() {
+        let y = 50.0 + i as f32 * ROW;
+        c.lit(40.0, y, 12.0, label, INK);
+        let amount = if i == 1 {
+            "0,00 €".to_owned()
+        } else {
+            format!(
+                "{}.{:03},{:02} €",
+                1 + r.below(9),
+                r.below(1000),
+                r.below(100)
+            )
+        };
+        let x = 620.0 - c.width(12.0, &amount);
+        c.lit(x, y, 12.0, &amount, INK);
+    }
+    let y0 = 50.0 + labels.len() as f32 * ROW + 6.0;
+    let date = format!("{:02}.{:02}.2026", 1 + r.below(28), 1 + r.below(12));
+    for (i, margin) in ["Fragen", "Prüfung", "Raten"].into_iter().enumerate() {
+        let y = y0 + i as f32 * 40.0;
+        c.lit(40.0, y, 12.0, margin, MUTED);
+        let name = Person::de(r).name();
+        let (before, after) = match i {
+            0 => (
+                "Bei Fragen zu dieser Abrechnung und zum Ratenplan erreichen Sie ",
+                " montags bis freitags von 9 bis 16 Uhr.".to_owned(),
+            ),
+            1 => (
+                "Die Unterlagen hat ",
+                format!(
+                    " am {date} geprüft, mit Ihren Angaben abgeglichen und den Gläubigern gesandt."
+                ),
+            ),
+            _ => (
+                "Ihre Raten begleitet weiterhin ",
+                "; bitte nennen Sie bei jeder Zahlung und jedem Schreiben Ihr Aktenzeichen."
+                    .to_owned(),
+            ),
+        };
+        // Justified from under the labels to the amounts' right.
+        let words: Vec<(&str, bool)> = before
+            .split_whitespace()
+            .map(|w| (w, false))
+            .chain([(name.as_str(), true)])
+            .chain(after.split_whitespace().map(|w| (w, false)))
+            .collect();
+        let ink: f32 = words.iter().map(|(w, _)| c.width(12.0, w)).sum();
+        let gap = (620.0 - 120.0 - ink) / (words.len() - 1) as f32;
+        let mut x = 120.0;
+        for (word, pii) in words {
+            let end = if pii {
+                c.pii("PERSON", x, y, 12.0, word, INK)
+            } else {
+                c.lit(x, y, 12.0, word, INK)
+            };
+            x = end + gap;
+        }
+    }
+    c.lit(40.0, y0 + 140.0, 12.0, "Mit freundlichen Grüßen", INK);
+    (png(&c.img), c.truth)
+}
+
 /// The icons an application draws beside its text.
 #[derive(Clone, Copy)]
 enum Icon {
