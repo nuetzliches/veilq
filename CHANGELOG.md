@@ -23,6 +23,11 @@ Notable changes per release. The format follows
   stand under one of its head's cells (ADR-0092): a paragraph reaching
   under two of them belongs to no column. The corpus draws a mail's
   statement of fees with justified paragraphs below, `de/png/fees`.
+- The names of a file (ADR-0047) no longer learn a person of one word that
+  NER alone proposed (ADR-0093): a capitalised word NER took for a name
+  once stays a finding where it stands and is not filled across the file.
+  A name of two words, or one another detector proposed too (a
+  salutation, a name field), is learned as before.
 
 ### Added
 

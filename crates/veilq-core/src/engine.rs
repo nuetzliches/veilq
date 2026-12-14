@@ -1616,6 +1616,7 @@ impl Engine {
                 .filter(kept)
                 .filter(own)
                 .filter(|d| d.candidate.entity.as_str() == "PERSON")
+                .filter(|d| !lone_guess(text, d, &decisions))
                 .map(|d| (d.candidate.start, d.candidate.end, d.candidate.confidence))
                 .collect();
             // The file's values (ADR-0059): every other type found here but
@@ -2004,6 +2005,26 @@ impl Segment {
             },
         }
     }
+}
+
+/// Whether a person is one word NER alone took for a name: no other
+/// detector proposed a person on its span. It is a finding where it stands,
+/// but the file's names do not learn it (ADR-0093): a capitalised word of
+/// the text (`Ihnen`, `Sonstige`) the model misread once would be filled
+/// wherever the file holds it.
+fn lone_guess(text: &str, d: &crate::detect::Decision, all: &[crate::detect::Decision]) -> bool {
+    let c = &d.candidate;
+    if c.detector != "ner" || crate::detect::name_words(&text[c.start..c.end]).count() != 1 {
+        return false;
+    }
+    !all.iter().any(|o| {
+        let o = &o.candidate;
+        o.entity.as_str() == "PERSON"
+            && o.detector != "ner"
+            && o.detector != crate::names::DETECTOR
+            && o.start < c.end
+            && c.start < o.end
+    })
 }
 
 // ------------------------------------------------------------------ JSON
@@ -2587,6 +2608,42 @@ mod tests {
         let e = Engine::new(&off, None, b"seed", None).unwrap();
         let found = values(text, &e.scan_str(text, Format::Text).unwrap());
         assert!(!found.iter().any(|v| v == "Brandt"), "{found:?}");
+    }
+
+    #[test]
+    fn one_word_ner_alone_took_for_a_name_is_not_learned() {
+        let text = "Wir danken Ihnen. Herr Brandt und Mira Albers";
+        let at = |w: &str| text.find(w).unwrap();
+        let decision = |w: &str, detector: &str, verdict: Verdict| crate::detect::Decision {
+            candidate: Candidate {
+                start: at(w),
+                end: at(w) + w.len(),
+                entity: EntityType::new("PERSON").unwrap(),
+                confidence: 0.8,
+                detector: detector.into(),
+            },
+            verdict,
+            threshold: 0.6,
+            raised: false,
+            features: Vec::new(),
+            lifted: false,
+        };
+        let all = vec![
+            decision("Ihnen", "ner", Verdict::Kept),
+            decision("Brandt", "ner", Verdict::Kept),
+            // A pattern of a salutation proposed `Herr Brandt` too: the
+            // longer NER finding claimed the span, the cue stays.
+            decision("Herr Brandt", "pattern:de.salutation", Verdict::Overlap),
+            decision("Mira Albers", "ner", Verdict::Kept),
+            // The file's names are no cue: they learned from NER.
+            decision("Ihnen", crate::names::DETECTOR, Verdict::Overlap),
+        ];
+        let lone: Vec<&str> = all
+            .iter()
+            .filter(|d| super::lone_guess(text, d, &all))
+            .map(|d| &text[d.candidate.start..d.candidate.end])
+            .collect();
+        assert_eq!(lone, ["Ihnen"]);
     }
 
     #[test]

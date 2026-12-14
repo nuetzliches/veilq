@@ -2,7 +2,8 @@
 //! the file names it.
 //!
 //! Each person a detector finds at or above its threshold puts the words of
-//! its name on a list of the run: three letters or more, no role word, no
+//! its name on a list of the run (but one word NER alone took for a name,
+//! ADR-0093): three letters or more, no role word, no
 //! word for kin, no system account, and no small word inside a capitalised name
 //! (`von` in `Ursula von der Leyen`). Every text read after that finds each
 //! word again as a whole word, matched like a deny list's value (ADR-0044):
