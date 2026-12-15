@@ -217,6 +217,7 @@ export const en = {
   'models.notInstalled': 'not installed',
   'models.unavailable': 'not available on this computer',
   'models.download': 'Download',
+  'models.dismiss': 'Dismiss',
   'models.downloading': 'Downloading {index}/{of}: {size}',
   'models.missing': 'veilq needs a model for this. Once it is there, veilq tries again.',
   'models.privacy': 'Downloaded from its publisher and checked; your content is not sent.',

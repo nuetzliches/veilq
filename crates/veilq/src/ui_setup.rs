@@ -219,6 +219,24 @@ pub async fn fetch(
     StatusCode::ACCEPTED.into_response()
 }
 
+/// Forgets a download of `component` that failed: its message leaves the
+/// page, and nothing is installed or removed. A download that runs is kept.
+pub async fn dismiss(
+    State(state): State<Arc<AppState>>,
+    UrlPath(component): UrlPath<String>,
+) -> Response {
+    if !models::COMPONENTS.contains(&component.as_str()) {
+        return api_error(StatusCode::NOT_FOUND, format!("no component `{component}`"));
+    }
+    let Ok(mut jobs) = state.jobs.lock() else {
+        return api_error(StatusCode::INTERNAL_SERVER_ERROR, "a poisoned lock");
+    };
+    if matches!(jobs.get(&component), Some(Job::Failed { .. })) {
+        jobs.remove(&component);
+    }
+    StatusCode::NO_CONTENT.into_response()
+}
+
 /// Whether a newer release is out: GitHub's API is asked, nothing else is
 /// sent (ADR-0027, point 6).
 pub async fn update_check() -> Response {

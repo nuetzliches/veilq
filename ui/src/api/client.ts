@@ -94,6 +94,9 @@ export function httpApi(token: string): Api {
     fetchModel: async (name) => {
       await call<null>(`/models/${encodeURIComponent(name)}/fetch`, { method: 'POST' });
     },
+    dismissModel: async (name) => {
+      await call<null>(`/models/${encodeURIComponent(name)}/fetch`, { method: 'DELETE' });
+    },
     policy: () => call<PolicyView>('/policy'),
     tryPolicy: (policy, sample) =>
       call<PolicyTried>('/policy/try', { method: 'POST', body: JSON.stringify({ policy, sample }) }),

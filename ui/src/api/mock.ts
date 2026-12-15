@@ -182,6 +182,7 @@ function decodeBase64(data: string): Uint8Array {
 
 export function mockApi(): Api {
   let cases = 0;
+  const failed = new Map<string, string>();
   return {
     mock: true,
     async info() {
@@ -231,11 +232,16 @@ export function mockApi(): Api {
           available: true,
           active: false,
           files: [],
+          ...(failed.has(name) ? { job: { state: 'failed' as const, error: failed.get(name)! } } : {}),
         })),
       };
     },
-    async fetchModel() {
-      throw new ApiError(422, 'the mock downloads nothing');
+    async fetchModel(name) {
+      // The mock downloads nothing: each download fails, and can be dismissed.
+      failed.set(name, `${name}: the mock downloads nothing`);
+    },
+    async dismissModel(name) {
+      failed.delete(name);
     },
     async policy() {
       return {

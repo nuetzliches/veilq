@@ -35,6 +35,15 @@ async function fetch(c: ModelComponent) {
   }
 }
 
+async function dismiss(c: ModelComponent) {
+  try {
+    await props.api.dismissModel(c.name);
+    await load();
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : String(e);
+  }
+}
+
 function megabytes(bytes: number): string {
   return `${(bytes / 2 ** 20).toFixed(0)} MB`;
 }
@@ -60,9 +69,11 @@ onBeforeUnmount(() => clearInterval(poll));
       <span v-else-if="c.installed" class="hint">{{ t('models.restart') }}</span>
       <button v-else class="small primary" @click="fetch(c)">{{ t('models.download') }}</button>
     </div>
-    <p v-for="c in shown.filter((c) => c.job?.state === 'failed')" :key="`e-${c.name}`" class="error">
-      {{ c.job?.state === 'failed' ? c.job.error : '' }}
-    </p>
+    <div v-for="c in shown.filter((c) => c.job?.state === 'failed')" :key="`e-${c.name}`" class="row">
+      <p class="error">{{ c.job?.state === 'failed' ? c.job.error : '' }}</p>
+      <span class="spacer" />
+      <button class="small" @click="dismiss(c)">{{ t('models.dismiss') }}</button>
+    </div>
     <p v-if="error" class="error">{{ error }}</p>
     <p class="hint">{{ t('models.privacy') }}</p>
   </div>
