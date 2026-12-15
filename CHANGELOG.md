@@ -78,6 +78,12 @@ Notable changes per release. The format follows
 
 ### Fixed
 
+- Two model downloads at once (two components in the web UI's setup, or
+  the UI and `veilq models fetch`) no longer break each other. Both wrote
+  one `.downloads/model.onnx`, so `htr` and `face-verify` each failed with
+  "not the pinned file", and two installs of the shared ONNX Runtime could
+  fail with "Access is denied". Each file now downloads to a path of its
+  own, and a fetch holds a lock on it while it downloads and installs.
 - A word before `Surname, Given` is not learned (ADR-0086): a heading or a
   role a name model reads into the name (`Mandat`, `Sieger`) no longer
   becomes a name of the file and is no longer filled everywhere. The
