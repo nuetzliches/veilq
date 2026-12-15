@@ -2,7 +2,7 @@
 //! supported system ships, and installs them after their SHA-256 matched.
 //! Shared by `veilq models fetch` and the web UI's model page.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -31,6 +31,33 @@ fn is_current(f: &models::PinnedFile, dir: &Path) -> bool {
     path.is_file() && (f.member.is_some() || models::sha256_of(&path).is_ok_and(|h| h == f.sha256))
 }
 
+/// Where `f` is downloaded to: beside the path it is installed at, under
+/// `.downloads`. Two components' files of one name (`model.onnx` of `htr`
+/// and of `face-verify`) never share a download.
+fn download_path(f: &models::PinnedFile, downloads: &Path) -> PathBuf {
+    let at = Path::new(f.file).parent().unwrap_or(Path::new(""));
+    downloads.join(at).join(f.name)
+}
+
+/// Holds `f` for one fetch: an exclusive lock on a file beside its
+/// download, so that two fetches at once (two components sharing the
+/// runtime, the web UI and `veilq models fetch`) take turns on it instead
+/// of writing one file together. Released when dropped.
+fn hold(f: &models::PinnedFile, downloads: &Path) -> anyhow::Result<std::fs::File> {
+    let path = download_path(f, downloads).with_extension("lock");
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let lock = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(&path)
+        .with_context(|| format!("{}", path.display()))?;
+    lock.lock().with_context(|| format!("{}", path.display()))?;
+    Ok(lock)
+}
+
 /// Fetches and installs the files of `component` into `dir` that are not
 /// there yet or not as this release pins them; `progress` is called as the
 /// download grows.
@@ -49,7 +76,12 @@ pub fn component(
         if is_current(f, dir) {
             continue;
         }
-        let tmp = downloads.join(f.name);
+        let _held = hold(f, &downloads)?;
+        // Another fetch may have installed it while this one waited.
+        if is_current(f, dir) {
+            continue;
+        }
+        let tmp = download_path(f, &downloads);
         let mut p = Progress {
             file: f.name.to_owned(),
             index: i + 1,
@@ -98,6 +130,39 @@ pub fn component(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn two_fetches_at_once_never_share_a_download() {
+        // `htr` and `face-verify` both download a `model.onnx`: fetched at
+        // once into one `.downloads/model.onnx`, each got the other's bytes
+        // mixed in and neither matched its pin.
+        let dir = tempfile::tempdir().unwrap();
+        let model = |c: &str| {
+            models::pinned_for(c)
+                .into_iter()
+                .find(|f| f.name == "model.onnx")
+                .unwrap()
+        };
+        let (htr, verify) = (model("htr"), model("face-verify"));
+        assert_ne!(
+            download_path(htr, dir.path()),
+            download_path(verify, dir.path())
+        );
+        // A file both need (the runtime) is held by one fetch at a time.
+        let runtime = models::pinned_for("htr")
+            .into_iter()
+            .find(|f| f.member.is_some())
+            .unwrap();
+        let held = hold(runtime, dir.path()).unwrap();
+        let path = download_path(runtime, dir.path()).with_extension("lock");
+        let other = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
+        assert!(matches!(
+            other.try_lock(),
+            Err(std::fs::TryLockError::WouldBlock)
+        ));
+        drop(held);
+        assert!(other.try_lock().is_ok());
+    }
 
     #[test]
     fn a_file_at_its_path_counts_only_with_the_pinned_hash() {
