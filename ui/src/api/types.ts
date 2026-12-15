@@ -394,6 +394,8 @@ export interface Api {
   models(): Promise<Models>;
   /** Starts a download; `models()` shows how far it is. */
   fetchModel(name: string): Promise<void>;
+  /** Forgets a download that failed; one that runs is kept. */
+  dismissModel(name: string): Promise<void>;
   policy(): Promise<PolicyView>;
   /** Checks the policy and tries it on a sample, with the patterns alone. */
   tryPolicy(policy: Policy, sample?: string): Promise<PolicyTried>;

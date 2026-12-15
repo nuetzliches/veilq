@@ -396,7 +396,10 @@ fn router(state: Arc<AppState>) -> Router {
             get(settings::batch_status).post(settings::batch_start),
         )
         .route("/batch/cancel", post(settings::batch_cancel))
-        .route("/models/{component}/fetch", post(setup::fetch))
+        .route(
+            "/models/{component}/fetch",
+            post(setup::fetch).delete(setup::dismiss),
+        )
         .layer(DefaultBodyLimit::max(MAX_BODY))
         .route_layer(middleware::from_fn_with_state(state.clone(), require_token));
     Router::new()
@@ -2169,6 +2172,67 @@ mod tests {
         )
         .await;
         assert_eq!(info["desktop"], false);
+    }
+
+    #[tokio::test]
+    async fn a_failed_download_is_dismissed_and_a_running_one_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = Arc::new(AppState::new(
+            TOKEN.into(),
+            &[PORT, PROXY_PORT],
+            dir.path().canonicalize().unwrap(),
+            Policy::default(),
+            "built-in defaults".into(),
+            Engine::new(&Policy::default(), None, b"test", None).unwrap(),
+        ));
+        {
+            let mut jobs = state.jobs.lock().unwrap();
+            jobs.insert(
+                "htr".into(),
+                setup::Job::Failed {
+                    error: "model.onnx is not the pinned file".into(),
+                },
+            );
+            jobs.insert(
+                "ocr".into(),
+                setup::Job::Running(crate::fetch::Progress::default()),
+            );
+        }
+        for name in ["htr", "ocr"] {
+            let (status, _) = send(
+                router(state.clone()),
+                authed("DELETE", &format!("/api/models/{name}/fetch"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await;
+            assert_eq!(status, StatusCode::NO_CONTENT);
+        }
+        let (_, body) = send(
+            router(state.clone()),
+            authed("GET", "/api/models").body(Body::empty()).unwrap(),
+        )
+        .await;
+        let job = |name: &str| {
+            body["components"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|c| c["name"] == name)
+                .unwrap()
+                .get("job")
+                .cloned()
+        };
+        assert_eq!(job("htr"), None);
+        assert_eq!(job("ocr").unwrap()["state"], "running");
+        let (status, _) = send(
+            router(state),
+            authed("DELETE", "/api/models/nonsense/fetch")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
     }
 
     fn json(method: &str, uri: &str, body: serde_json::Value) -> Request<Body> {

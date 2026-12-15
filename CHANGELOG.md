@@ -78,6 +78,11 @@ Notable changes per release. The format follows
 
 ### Fixed
 
+- A model download that failed can be dismissed in the web UI (models list
+  and the "needs a model" note): its message left the page only when veilq
+  restarted. Nothing is installed or removed by it; `DELETE
+  /api/models/<component>/fetch` forgets a failed download, a running one is
+  kept.
 - Two model downloads at once (two components in the web UI's setup, or
   the UI and `veilq models fetch`) no longer break each other. Both wrote
   one `.downloads/model.onnx`, so `htr` and `face-verify` each failed with

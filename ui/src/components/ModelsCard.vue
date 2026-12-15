@@ -35,6 +35,16 @@ async function fetchModel(c: ModelComponent) {
   }
 }
 
+// A failed download's message goes until the next try; nothing is removed.
+async function dismiss(c: ModelComponent) {
+  try {
+    await props.api.dismissModel(c.name);
+    await load();
+  } catch (e) {
+    error.value = message(e);
+  }
+}
+
 function megabytes(bytes: number): string {
   return `${(bytes / 2 ** 20).toFixed(1)} MB`;
 }
@@ -81,7 +91,10 @@ onBeforeUnmount(() => clearInterval(poll));
       <p v-if="c.job?.state === 'running'" class="progress">
         {{ t('models.downloading', { index: c.job.index, of: c.job.of, size: megabytes(c.job.bytes) }) }}
       </p>
-      <p v-else-if="c.job?.state === 'failed'" class="failure">{{ c.job.error }}</p>
+      <div v-else-if="c.job?.state === 'failed'" class="failed">
+        <p class="failure">{{ c.job.error }}</p>
+        <button class="small" @click="dismiss(c)">{{ t('models.dismiss') }}</button>
+      </div>
     </div>
     <p v-if="models && !compact" class="hint mono">{{ models.dir }}</p>
   </section>
@@ -111,6 +124,14 @@ onBeforeUnmount(() => clearInterval(poll));
 .badge.on {
   background: var(--ok-soft);
   color: var(--ok-text);
+}
+.failed {
+  display: flex;
+  gap: var(--space-2);
+  align-items: flex-start;
+}
+.failed .failure {
+  flex: 1;
 }
 .progress {
   font-size: 12.5px;

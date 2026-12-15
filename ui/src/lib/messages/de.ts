@@ -217,6 +217,7 @@ export const de: Record<MessageKey, string> = {
   'models.notInstalled': 'nicht installiert',
   'models.unavailable': 'auf diesem Computer nicht verfügbar',
   'models.download': 'Laden',
+  'models.dismiss': 'Ausblenden',
   'models.downloading': 'Wird geladen {index}/{of}: {size}',
   'models.missing': 'veilq braucht dafür ein Modell. Sobald es da ist, versucht veilq es noch einmal.',
   'models.privacy': 'Vom Herausgeber geladen und geprüft; Ihre Inhalte werden nicht gesendet.',
