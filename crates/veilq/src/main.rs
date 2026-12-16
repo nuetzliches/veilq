@@ -29,6 +29,60 @@ mod update;
 struct Cli {
     #[command(subcommand)]
     command: Option<Command>,
+    /// Where the models run: `cpu` (the default) or `gpu` (ADR-0094). The GPU
+    /// is CUDA on Windows and Linux x86_64 (after `veilq models fetch gpu`,
+    /// with CUDA 13 and cuDNN 9 installed) and CoreML on macOS with Apple
+    /// silicon. Also VEILQ_DEVICE. A GPU that cannot be used is an error;
+    /// veilq never falls back to the CPU on its own.
+    #[arg(long, global = true, value_enum)]
+    device: Option<DeviceArg>,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum DeviceArg {
+    Cpu,
+    Gpu,
+}
+
+/// What the process was asked to run its models on: `--device`, else
+/// VEILQ_DEVICE, else the CPU.
+static DEVICE: std::sync::OnceLock<DeviceArg> = std::sync::OnceLock::new();
+
+fn device_choice(arg: Option<DeviceArg>) -> anyhow::Result<DeviceArg> {
+    if let Some(d) = arg {
+        return Ok(d);
+    }
+    match std::env::var("VEILQ_DEVICE").ok().as_deref() {
+        None | Some("") | Some("cpu") => Ok(DeviceArg::Cpu),
+        Some("gpu") => Ok(DeviceArg::Gpu),
+        Some(other) => anyhow::bail!("VEILQ_DEVICE={other}: neither `cpu` nor `gpu`"),
+    }
+}
+
+/// Puts the process's models on the device it was asked for, before the
+/// first one loads (ADR-0094). Fails when that is the GPU and it cannot be
+/// used here.
+fn select_device() -> anyhow::Result<()> {
+    let choice = DEVICE.get().copied().unwrap_or(DeviceArg::Cpu);
+    #[cfg(any(feature = "ner", feature = "ocr"))]
+    {
+        use veilq_core::runtime::{self, Choice};
+        let choice = match choice {
+            DeviceArg::Cpu => Choice::Cpu,
+            DeviceArg::Gpu => Choice::Gpu,
+        };
+        let device = runtime::resolve(choice, &models::model_dir())?;
+        static SAID: std::sync::Once = std::sync::Once::new();
+        if device != runtime::Device::Cpu {
+            SAID.call_once(|| eprintln!("veilq: models run on {}", device.name()));
+        }
+        runtime::select_device(device)?;
+    }
+    #[cfg(not(any(feature = "ner", feature = "ocr")))]
+    if matches!(choice, DeviceArg::Gpu) {
+        anyhow::bail!("--device gpu: this build of veilq runs no models");
+    }
+    Ok(())
 }
 
 #[derive(Subcommand)]
@@ -314,6 +368,7 @@ fn run(cli: Cli) -> anyhow::Result<Outcome> {
         models::set_local_data(dir);
     }
     update::clean_up();
+    let _ = DEVICE.set(device_choice(cli.device)?);
     let Some(command) = cli.command else {
         #[cfg(feature = "ui")]
         if desktop::double_clicked() {
@@ -548,6 +603,7 @@ fn engine(policy: &Policy, action: Option<Action>) -> anyhow::Result<Engine> {
     #[allow(unused_mut)]
     let mut engine = Engine::new(policy, key, &seed, action)?;
     let dir = models::model_dir();
+    select_device()?;
     #[cfg(feature = "ner")]
     if let Some((model, tokenizer, runtime)) = models::ner_files(&dir) {
         let ner = veilq_core::ner::Ner::load(&veilq_core::ner::ModelFiles {
@@ -638,6 +694,34 @@ fn models_command(command: ModelsCommand) -> anyhow::Result<Outcome> {
                     println!("  {here:7} {}  <- {}", f.file, f.url());
                 }
             }
+            // The GPU build of ONNX Runtime (ADR-0094): not a detector, the
+            // runtime `--device gpu` loads; CoreML on macOS needs nothing.
+            let gpu = models::pinned_for(models::GPU);
+            if !gpu.is_empty() {
+                let state = if models::installed(models::GPU, &dir) {
+                    "installed"
+                } else {
+                    "not installed"
+                };
+                println!("gpu: {state} (for --device gpu; CUDA 13 and cuDNN 9 from the system)");
+                for f in gpu {
+                    let here = if dir.join(f.file).is_file() {
+                        "ok"
+                    } else {
+                        "missing"
+                    };
+                    println!("  {here:7} {}  <- {}", f.file, f.url());
+                }
+            } else if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+                println!("gpu: CoreML, part of the runtime (for --device gpu)");
+            }
+            println!(
+                "device: {}",
+                match DEVICE.get() {
+                    Some(DeviceArg::Gpu) => "gpu",
+                    _ => "cpu",
+                }
+            );
             Ok(Outcome::Clean)
         }
         ModelsCommand::Fetch { detector } => {
@@ -673,6 +757,9 @@ fn models_command(command: ModelsCommand) -> anyhow::Result<Outcome> {
 
 fn pinned_files(detector: &str) -> anyhow::Result<Vec<&'static models::PinnedFile>> {
     let files = models::pinned_for(detector);
+    if files.is_empty() && detector == models::GPU && cfg!(target_os = "macos") {
+        anyhow::bail!("on macOS `--device gpu` uses CoreML, part of the runtime: nothing to fetch");
+    }
     if files.is_empty() {
         anyhow::bail!("this release pins no files for `{detector}` on this platform");
     }

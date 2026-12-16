@@ -82,6 +82,20 @@ pub fn component(
             continue;
         }
         let tmp = download_path(f, &downloads);
+        // Several files out of one archive (the GPU build's runtime and its
+        // providers, ADR-0094): the archive is downloaded once and kept
+        // until the last of them is installed.
+        let later = files[i + 1..]
+            .iter()
+            .any(|g| g.name == f.name && download_path(g, &downloads) == tmp);
+        if tmp.is_file() && models::sha256_of(&tmp).is_ok_and(|h| h == f.sha256) {
+            let result = models::install(f, &tmp, dir);
+            if !later {
+                let _ = std::fs::remove_file(&tmp);
+            }
+            result?;
+            continue;
+        }
         let mut p = Progress {
             file: f.name.to_owned(),
             index: i + 1,
@@ -121,7 +135,9 @@ pub fn component(
             anyhow::bail!("{}: download failed ({status})", f.url());
         }
         let result = models::install(f, &tmp, dir);
-        let _ = std::fs::remove_file(&tmp);
+        if !later {
+            let _ = std::fs::remove_file(&tmp);
+        }
         result?;
     }
     Ok(())

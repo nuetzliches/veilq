@@ -143,6 +143,16 @@ veilq models fetch pdf
 veilq models fetch htr
 ```
 
+**On the GPU** (ADR-0094): `--device gpu` (or `VEILQ_DEVICE=gpu`) runs these
+models on the GPU, about five times faster on scans. On Windows and Linux
+x86_64 that is CUDA: `veilq models fetch gpu` adds the CUDA build of ONNX
+Runtime (Microsoft's `onnxruntime-gpu` wheel on PyPI, MIT, about 240 MB),
+and CUDA 13 and cuDNN 9 must be installed (NVIDIA driver 580 or later); veilq
+never downloads them. On macOS with Apple silicon it is CoreML, nothing to
+fetch. A GPU that cannot be used is an error, never a quiet run on the CPU.
+The GPU does not compute bit for bit like the CPU: a confidence or how a
+scanned line is read can differ; it passes the same gates.
+
 Without a network: `veilq models install <component> --from <dir>` takes
 the same files from a directory. A run never downloads anything. Without
 OCR an image is an error, and so it is without `face` or `signature` unless

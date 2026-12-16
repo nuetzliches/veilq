@@ -133,3 +133,4 @@ keep it to about a page.
 | [0091](0091-a-line-two-readings-agree-on-is-read.md) | A line two readings agree on is read, and an icon is no line | Accepted |
 | [0092](0092-a-paragraph-below-a-table-is-none-of-its-columns.md) | A paragraph below a table is none of its columns | Accepted |
 | [0093](0093-a-name-only-ner-guessed-in-one-word-is-not-learned.md) | A name only NER guessed in one word is not learned | Accepted |
+| [0094](0094-the-models-run-on-the-gpu-when-asked-to.md) | The models run on the GPU when asked to | Accepted |

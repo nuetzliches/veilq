@@ -67,6 +67,20 @@ const ORT_WIN_X64: &str = "https://files.pythonhosted.org/packages/45/b2/793b405
 const ORT_LINUX_X64: &str = "https://files.pythonhosted.org/packages/eb/27/c6a823bac55b2977bea2027c3ec9393a2c1002cb9a09eb40354563e02730";
 const ORT_LINUX_ARM64: &str = "https://files.pythonhosted.org/packages/ba/e4/1ed1a7a5f4702d899091fa2b976d377995250c307326ec8dc9ae6378aa13";
 const ORT_MACOS_ARM64: &str = "https://files.pythonhosted.org/packages/0e/f7/cecc0efeeea83bff2f7789ae1b80f27fa0f0210d6d9d66d1f0031a6b5e47";
+/// The CUDA build of the same ONNX Runtime (`onnxruntime-gpu` 1.31.1, MIT),
+/// for `--device gpu` on Windows and Linux x86_64 (ADR-0094). Of each wheel
+/// the runtime and its two CUDA providers are installed, side by side; CUDA
+/// and cuDNN themselves come from the system, never from veilq.
+const ORT_GPU_WIN_X64: &str = "https://files.pythonhosted.org/packages/05/ec/fe99397c6d6582fe26502b608f132a1c7748381fa72523c8b7a0686b9b14";
+const ORT_GPU_LINUX_X64: &str = "https://files.pythonhosted.org/packages/22/97/9531b4d9e566cf2a0f04b4b5c26a3bc0ef2e2e0b6bc943a02c0eead98cf7";
+const ORT_GPU_WIN_WHEEL: &str = "onnxruntime_gpu-1.31.1-cp312-cp312-win_amd64.whl";
+const ORT_GPU_WIN_SHA: &str = "2bb1e9373baba88f6415257f5b6a589d23e23c16004f7d89adf4344eada5749e";
+const ORT_GPU_LINUX_WHEEL: &str = "onnxruntime_gpu-1.31.1-cp312-cp312-manylinux_2_28_x86_64.whl";
+const ORT_GPU_LINUX_SHA: &str = "05d548956197b9d01f59b625de740e0d6be3593f874e241a12dc0362650ecdf7";
+
+/// The component `veilq models fetch gpu` installs: not a detector, the CUDA
+/// build of ONNX Runtime that `--device gpu` loads.
+pub const GPU: &str = "gpu";
 /// The ONNX export of `urchade/gliner_multi_pii-v1` (Apache-2.0) that
 /// onnx-community publishes on Hugging Face, at a fixed revision (ADR-0022):
 /// veilq ships and hosts no model.
@@ -238,6 +252,61 @@ pub const PINNED: &[PinnedFile] = &[
         member: Some("onnxruntime/capi/libonnxruntime.1.31.1.dylib"),
         target: Some(("macos", "aarch64")),
     },
+    // The runtime first: `gpu_runtime` names the first file of the component.
+    PinnedFile {
+        detector: GPU,
+        file: "onnxruntime-gpu-1.31.1/onnxruntime.dll",
+        base: ORT_GPU_WIN_X64,
+        name: ORT_GPU_WIN_WHEEL,
+        sha256: ORT_GPU_WIN_SHA,
+        member: Some("onnxruntime/capi/onnxruntime.dll"),
+        target: Some(("windows", "x86_64")),
+    },
+    PinnedFile {
+        detector: GPU,
+        file: "onnxruntime-gpu-1.31.1/onnxruntime_providers_shared.dll",
+        base: ORT_GPU_WIN_X64,
+        name: ORT_GPU_WIN_WHEEL,
+        sha256: ORT_GPU_WIN_SHA,
+        member: Some("onnxruntime/capi/onnxruntime_providers_shared.dll"),
+        target: Some(("windows", "x86_64")),
+    },
+    PinnedFile {
+        detector: GPU,
+        file: "onnxruntime-gpu-1.31.1/onnxruntime_providers_cuda.dll",
+        base: ORT_GPU_WIN_X64,
+        name: ORT_GPU_WIN_WHEEL,
+        sha256: ORT_GPU_WIN_SHA,
+        member: Some("onnxruntime/capi/onnxruntime_providers_cuda.dll"),
+        target: Some(("windows", "x86_64")),
+    },
+    PinnedFile {
+        detector: GPU,
+        file: "onnxruntime-gpu-1.31.1/libonnxruntime.so",
+        base: ORT_GPU_LINUX_X64,
+        name: ORT_GPU_LINUX_WHEEL,
+        sha256: ORT_GPU_LINUX_SHA,
+        member: Some("onnxruntime/capi/libonnxruntime.so.1.31.1"),
+        target: Some(("linux", "x86_64")),
+    },
+    PinnedFile {
+        detector: GPU,
+        file: "onnxruntime-gpu-1.31.1/libonnxruntime_providers_shared.so",
+        base: ORT_GPU_LINUX_X64,
+        name: ORT_GPU_LINUX_WHEEL,
+        sha256: ORT_GPU_LINUX_SHA,
+        member: Some("onnxruntime/capi/libonnxruntime_providers_shared.so"),
+        target: Some(("linux", "x86_64")),
+    },
+    PinnedFile {
+        detector: GPU,
+        file: "onnxruntime-gpu-1.31.1/libonnxruntime_providers_cuda.so",
+        base: ORT_GPU_LINUX_X64,
+        name: ORT_GPU_LINUX_WHEEL,
+        sha256: ORT_GPU_LINUX_SHA,
+        member: Some("onnxruntime/capi/libonnxruntime_providers_cuda.so"),
+        target: Some(("linux", "x86_64")),
+    },
     PinnedFile {
         detector: "pdf",
         file: "pdfium-8125/pdfium.dll",
@@ -401,6 +470,15 @@ pub fn signature_files(model_dir: &Path) -> Option<(PathBuf, PathBuf)> {
     let model = files.iter().find(|f| f.detector == "signature")?;
     let runtime = files.iter().find(|f| f.detector == "runtime")?;
     Some((model_dir.join(model.file), model_dir.join(runtime.file)))
+}
+
+/// The installed CUDA build of ONNX Runtime (`veilq models fetch gpu`), with
+/// its providers beside it; `None` when not all of it is there.
+pub fn gpu_runtime(model_dir: &Path) -> Option<PathBuf> {
+    if !installed(GPU, model_dir) {
+        return None;
+    }
+    pinned_for(GPU).first().map(|f| model_dir.join(f.file))
 }
 
 /// The installed PDFium library.
@@ -584,17 +662,47 @@ mod tests {
         for f in PINNED {
             let u = f.url();
             // The hosts a download may come from; PyPI's files host for
-            // ONNX Runtime's wheels only (ADR-0079).
+            // ONNX Runtime's wheels only (ADR-0079), its GPU build included
+            // (ADR-0094).
             assert!(
                 u.starts_with("https://github.com/")
                     || u.starts_with("https://huggingface.co/")
                     || (u.starts_with("https://files.pythonhosted.org/packages/")
-                        && f.detector == "runtime"
+                        && (f.detector == "runtime" || f.detector == GPU)
                         && f.name.ends_with(".whl")),
                 "{u}"
             );
             assert_eq!(f.sha256.len(), 64);
         }
+    }
+
+    #[test]
+    fn the_gpu_build_is_one_wheel_per_platform_with_the_runtime_first() {
+        for (os, arch) in [("windows", "x86_64"), ("linux", "x86_64")] {
+            let files: Vec<_> = PINNED
+                .iter()
+                .filter(|f| f.detector == GPU && f.target == Some((os, arch)))
+                .collect();
+            assert_eq!(files.len(), 3, "{os}");
+            // One download for all three (fetch keeps it until the last).
+            assert!(files.iter().all(|f| f.name == files[0].name));
+            // The runtime first, its providers in the same folder.
+            assert!(
+                files[0].file.contains("onnxruntime.")
+                    || files[0].file.ends_with("libonnxruntime.so")
+            );
+            let dir = Path::new(files[0].file).parent();
+            assert!(files.iter().all(|f| Path::new(f.file).parent() == dir));
+            assert!(files.iter().any(|f| f.file.contains("providers_cuda")));
+            assert!(files.iter().any(|f| f.file.contains("providers_shared")));
+        }
+        // No GPU build on other platforms: macOS uses CoreML from the
+        // pinned runtime, nothing to fetch.
+        assert!(PINNED.iter().all(|f| f.detector != GPU
+            || matches!(
+                f.target,
+                Some(("windows", "x86_64")) | Some(("linux", "x86_64"))
+            )));
     }
 
     #[test]

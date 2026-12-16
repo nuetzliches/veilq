@@ -385,7 +385,26 @@ pub fn engine_with(ner: bool) -> anyhow::Result<Engine> {
     if !ner {
         return Ok(engine);
     }
+    select_device()?;
     with_ner(engine)
+}
+
+/// `VEILQ_DEVICE=gpu` runs the models on the GPU, as `veilq --device gpu`
+/// does (ADR-0094): the gates on a GPU of the pool. Unset or `cpu`: the CPU.
+fn select_device() -> anyhow::Result<()> {
+    #[cfg(any(feature = "ner", feature = "ocr"))]
+    {
+        use veilq_core::runtime;
+        let choice: runtime::Choice = std::env::var("VEILQ_DEVICE")
+            .ok()
+            .filter(|v| !v.is_empty())
+            .as_deref()
+            .unwrap_or("cpu")
+            .parse()?;
+        let device = runtime::resolve(choice, &veilq_core::models::model_dir())?;
+        runtime::select_device(device)?;
+    }
+    Ok(())
 }
 
 /// The engine of `check --ocr`: OCR, the face and signature detectors and
@@ -395,6 +414,7 @@ pub fn engine_for(ner: bool, ocr: bool) -> anyhow::Result<Engine> {
     if !ocr {
         return Ok(engine);
     }
+    select_device()?;
     #[cfg(feature = "ocr")]
     {
         let dir = veilq_core::models::model_dir();
