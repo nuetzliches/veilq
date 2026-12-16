@@ -6,6 +6,15 @@ Notable changes per release. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- The models can run on the GPU (ADR-0094): `--device gpu` or
+  `VEILQ_DEVICE=gpu`. CUDA on Windows and Linux x86_64, after
+  `veilq models fetch gpu` (the CUDA build of ONNX Runtime from PyPI, pinned)
+  and with CUDA 13 and cuDNN 9 installed; CoreML on macOS with Apple
+  silicon. About five times faster on scans; a GPU that cannot be used is an
+  error, never a fallback to the CPU. `veilq models list` names the device.
+
 ### Changed
 
 - `veilq-eval check` counts precision per truth, not per box (ADR-0087):

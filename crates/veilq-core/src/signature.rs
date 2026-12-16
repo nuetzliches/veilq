@@ -89,7 +89,7 @@ struct Found {
 impl Signatures {
     pub fn load(files: &ModelFiles) -> Result<Self, Error> {
         let env = crate::runtime::env(files.runtime)?;
-        let session = Session::builder(env)
+        let session = crate::runtime::builder(env)
             .map_err(error)?
             .commit_from_file(files.model)
             .map_err(|e| error(format!("{}: {e}", files.model.display())))?;

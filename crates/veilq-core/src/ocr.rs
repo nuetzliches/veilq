@@ -326,7 +326,7 @@ impl Ocr {
     pub fn load(files: &ModelFiles) -> Result<Self, Error> {
         let env = crate::runtime::env(files.runtime)?;
         let session = |p: &Path| {
-            Session::builder(env)
+            crate::runtime::builder(env)
                 .map_err(error)?
                 .commit_from_file(p)
                 .map_err(|e| error(format!("{}: {e}", p.display())))
@@ -801,7 +801,7 @@ const HTR_STRIDE: u32 = 4;
 impl Htr {
     pub fn load(files: &HtrFiles) -> Result<Self, Error> {
         let env = crate::runtime::env(files.runtime)?;
-        let session = Session::builder(env)
+        let session = crate::runtime::builder(env)
             .map_err(error)?
             .commit_from_file(files.model)
             .map_err(|e| error(format!("{}: {e}", files.model.display())))?;
