@@ -418,6 +418,9 @@ pub struct Engine {
     /// A table's columns to fill whole (ADR-0088), by their key, with the
     /// type each is filled as; `None` before the columns are known.
     columns: Option<std::sync::Arc<std::collections::HashMap<String, EntityType>>>,
+    /// The reading that finds a table's columns (ADR-0088): an object's
+    /// keys are no cells, and are not read.
+    column_scan: bool,
     #[cfg(feature = "ocr")]
     ocr: Option<std::sync::Arc<crate::ocr::Ocr>>,
     #[cfg(feature = "ocr")]
@@ -464,6 +467,7 @@ impl Engine {
             lifted: None,
             demoter: None,
             columns: None,
+            column_scan: false,
             #[cfg(feature = "ocr")]
             ocr: None,
             #[cfg(feature = "ocr")]
@@ -848,13 +852,16 @@ impl Engine {
         let mut out = String::with_capacity(upto);
         let mut at = 0;
         for seg in segments {
+            if self.column_scan && matches!(seg.place, Place::Json { key: true, .. }) {
+                continue;
+            }
             let mut found: Vec<Candidate> = self
                 .decided(&seg.text, &seg.context, false, Source::Text, false)?
                 .into_iter()
                 .filter(|c| seg.raw_of(c.start) < upto)
                 .collect();
             if let Some(entity) = seg.column_key().and_then(|k| self.column(&k)) {
-                fill_cell(&seg.text, &mut found, entity);
+                self.fill_column_cell(&seg.text, &mut found, entity);
             }
             if found.is_empty() {
                 continue;
@@ -1288,9 +1295,17 @@ impl Engine {
     pub(crate) fn scanning_columns(&self) -> Self {
         let mut engine = self.clone();
         engine.columns = Some(std::sync::Arc::default());
+        engine.column_scan = true;
         engine.explain = None;
         engine.lifted = Some(std::sync::Arc::default());
         engine
+    }
+
+    /// This engine for an input read as it comes (NDJSON from a pipe): no
+    /// column is filled whole (ADR-0088), which would need the whole input
+    /// before the first line is written. Each cell keeps its own findings.
+    pub fn streamed(&self) -> Self {
+        self.with_columns(HashMap::new())
     }
 
     /// This engine with a table's columns to fill whole, by their key.
@@ -1303,6 +1318,26 @@ impl Engine {
     /// The type a column, by its key, is filled whole as, if it is.
     pub(crate) fn column(&self, key: &str) -> Option<&EntityType> {
         self.columns.as_ref().and_then(|c| c.get(key))
+    }
+
+    /// Whether the policy leaves `value` (`allow`, or a release in the UI,
+    /// which joins `allow.values`): a cell holding it is not filled for its
+    /// column either.
+    pub(crate) fn allows(&self, value: &str) -> bool {
+        self.detector.allowed(value.trim())
+    }
+
+    /// [`fill_cell`] for the cell `text` of a column filled as `column`,
+    /// unless the policy allows its value (ADR-0088).
+    pub(crate) fn fill_column_cell(
+        &self,
+        text: &str,
+        found: &mut Vec<Candidate>,
+        column: &EntityType,
+    ) {
+        if !self.allows(text) {
+            fill_cell(text, found, column);
+        }
     }
 
     /// Whether a picture this engine writes carries the mark (ADR-0050).
@@ -2245,16 +2280,17 @@ pub const COLUMN_DETECTOR: &str = "column";
 
 /// A cell of a column with personal data is filled whole (ADR-0088): as the
 /// type of its own longest finding of personal data, else as the column's
-/// type. A finding that covers the cell already stays as it is.
+/// type. A finding that covers the cell already stays as it is, of any type
+/// (a card number in a column of e-mail addresses stays a card number).
 pub(crate) fn fill_cell(text: &str, found: &mut Vec<Candidate>, column: &EntityType) {
     let start = text.len() - text.trim_start().len();
     let end = text.trim_end().len();
+    let whole = found.iter().any(|c| c.start <= start && c.end >= end);
     let own = found
         .iter()
         .filter(|c| COLUMN_TYPES.contains(&c.entity.as_str()))
-        .max_by_key(|c| c.end - c.start);
-    let whole = own.is_some_and(|c| c.start <= start && c.end >= end);
-    let own = own.map(|c| c.entity.clone());
+        .max_by_key(|c| c.end - c.start)
+        .map(|c| c.entity.clone());
     if start < end && !whole {
         *found = vec![Candidate {
             start,
@@ -2358,7 +2394,9 @@ pub(crate) fn sensitive_columns_by(
     let mut hit: HashMap<String, std::collections::BTreeSet<String>> = HashMap::new();
     let mut types: HashMap<String, HashMap<String, usize>> = HashMap::new();
     for f in found {
-        if !COLUMN_TYPES.contains(&f.entity.as_str()) {
+        // A finding the policy drops or the decider holds for likely no
+        // personal data does not make a column one with personal data.
+        if !COLUMN_TYPES.contains(&f.entity.as_str()) || f.dropped || f.likely_false {
             continue;
         }
         let Some((key, cell)) = place(&f.location) else {
@@ -3104,6 +3142,84 @@ mod tests {
         let r = engine().redact_str(input, Format::Ndjson).unwrap();
         assert!(!r.text.contains("folgt"), "{}", r.text);
         assert!(r.text.contains("\"mail\""), "{}", r.text);
+    }
+
+    #[test]
+    fn a_column_fill_leaves_an_allowed_value_and_a_cell_a_finding_covers() {
+        // An allowed value (the policy, or a release in the UI, which joins
+        // `allow.values`) stays in a column filled whole.
+        let input = "kontakt\nmira.albers@example.org\nZentrale\nlena.sommer@example.org\nfolgt\n";
+        let policy = Policy::parse("version = 1\n[allow]\nvalues = [\"Zentrale\"]\n").unwrap();
+        let e = Engine::new(&policy, None, b"s", None).unwrap();
+        let r = e
+            .redact_str(input, Format::Csv { delimiter: None })
+            .unwrap();
+        assert!(r.text.contains("\nZentrale\n"), "{}", r.text);
+        assert!(!r.text.contains("folgt"), "{}", r.text);
+        let released = engine().with_marks(&[], &["Zentrale".into()]).unwrap();
+        let r = released
+            .redact_str(input, Format::Csv { delimiter: None })
+            .unwrap();
+        assert!(r.text.contains("\nZentrale\n"), "{}", r.text);
+        // A card number in a column of e-mail addresses stays a card number.
+        // (Its head names a card: without that word a number stays below
+        // the threshold.)
+        let input = "kontakt oder karte\nmira.albers@example.org\n4111 1111 1111 1111\nlena.sommer@example.org\n";
+        let r = engine()
+            .redact_str(input, Format::Csv { delimiter: None })
+            .unwrap();
+        assert!(r.text.contains("\n<CREDIT_CARD>\n"), "{}", r.text);
+    }
+
+    #[test]
+    fn an_objects_keys_make_no_column() {
+        // ADR-0088: keys are no cells. Addresses as keys do not fill the
+        // numbers below them.
+        let input = r#"[{"mira.albers@example.org": "3"}, {"mira.albers@example.org": "5"}, {"mira.albers@example.org": "7"}]"#;
+        let r = engine().redact_str(input, Format::Json).unwrap();
+        assert!(
+            r.report.findings.iter().all(|f| f.detector != "column"),
+            "{}",
+            r.text
+        );
+    }
+
+    #[test]
+    fn findings_dropped_or_likely_false_make_no_column() {
+        let tables = crate::policy::Tables::default();
+        let cells: HashMap<String, usize> = [("csv:1".to_owned(), 3)].into();
+        let finding = |row: u64, dropped: bool, likely_false: bool| Finding {
+            entity: EntityType::new("PERSON").unwrap(),
+            location: Location::Cell {
+                sheet: None,
+                row,
+                column: 1,
+                start: 0,
+                end: 4,
+            },
+            confidence: 0.6,
+            detector: "ner".into(),
+            pseudonym: None,
+            likely_false,
+            dropped,
+        };
+        let kept = [finding(2, false, false), finding(3, false, false)];
+        assert!(sensitive_columns(&kept, &cells, &tables).contains_key("csv:1"));
+        let doubted = [finding(2, true, false), finding(3, false, true)];
+        assert!(sensitive_columns(&doubted, &cells, &tables).is_empty());
+    }
+
+    #[test]
+    fn a_streamed_table_is_written_as_it_comes() {
+        // NDJSON from a pipe (ADR-0088): not held whole to find its columns
+        // first, so no column is filled whole; each cell keeps its findings.
+        let input = "{\"mail\":\"mira.albers@example.org\"}\n{\"mail\":\"folgt\"}\n{\"mail\":\"lena.sommer@example.org\"}\n";
+        let r = engine()
+            .streamed()
+            .redact_str(input, Format::Ndjson)
+            .unwrap();
+        assert!(r.text.contains("\"folgt\""), "{}", r.text);
+        assert!(!r.text.contains("example.org"), "{}", r.text);
     }
 
     #[test]

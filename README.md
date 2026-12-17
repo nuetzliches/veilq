@@ -44,7 +44,8 @@ Advanced or under "Installed apps".
 # CI gate: fail when a fixture contains personal data
 veilq scan tests/fixtures --sarif > veilq.sarif
 
-# redact a log export as it streams
+# redact a log export as it streams (from stdin line by line; a file is
+# read whole first, to fill a column with personal data whole)
 cat export.ndjson | veilq redact - --format ndjson > export.redacted.ndjson
 
 # redact a screenshot, a screen recording or a scanned PDF before attaching it

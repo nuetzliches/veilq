@@ -17,9 +17,14 @@ Emilia` in a results list (`de/png/portal`).
 
 ## Decision
 
-1. **When a name is followed by a comma, or holds one,** the last word
-   before the comma up to a space is the surname (`Albers`,
-   `Albers-Kühn`). Words before it are not put on the file's list.
+1. **When a name holds a comma, or is followed by one and then by a lone
+   given name found as a name of its own** (`Sieger Brandt, Jonas`), the
+   last word before the comma up to a space is the surname (`Albers`,
+   `Albers-Kühn`). Words before it are not put on the file's list. A comma
+   after a name in a list (`Mira Albers, Jonas Brandt`) or before a role
+   (`Lena Sommer, Geschäftsführerin`) is punctuation: every word is
+   learned (review before 0.11.0: read as `Surname, Given`, `Mira` was not
+   learned and a later lone `Mira` stayed).
 2. **The finding itself is unchanged:** what the detector found is filled
    at its place as before.
 3. **A name without such a comma** is learned word by word as before.
@@ -34,4 +39,5 @@ Emilia` in a results list (`de/png/portal`).
 ## Enforced by
 
 - `crates/veilq-core/src/names.rs` (`before_surname`, `read`), test
-  `a_word_before_surname_and_comma_stays_off_the_list`
+  `a_word_before_surname_and_comma_stays_off_the_list`,
+  `a_comma_after_a_name_in_a_list_or_before_a_role_is_no_surname_comma`

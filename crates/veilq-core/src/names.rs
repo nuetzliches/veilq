@@ -398,7 +398,7 @@ impl Names {
         for &(start, end, confidence) in found {
             let span = &text[start..end];
             let capitalised = detect::name_words(span).any(starts_upper);
-            let before = before_surname(text, start, end);
+            let before = before_surname(text, start, end, found);
             for w in detect::name_words(span) {
                 // `w` lies in `span`: its offset there says where it stands.
                 let at = w.as_ptr() as usize - span.as_ptr() as usize;
@@ -634,11 +634,26 @@ fn learnable(w: &str, capitalised: bool) -> bool {
 /// in the name or right after it. Words before the surname (`Mandat` in
 /// `Mandat Albers, Mira`) are a heading or a role, and are not learned
 /// (ADR-0086). 0 when the name has no such comma.
-fn before_surname(text: &str, start: usize, end: usize) -> usize {
+///
+/// A comma right after the name makes it one only when a lone given name
+/// of `found` follows (`Sieger Brandt, Jonas`): after a name in a list
+/// (`Mira Albers, Jonas Brandt`) or before a role (`Lena Sommer,
+/// Geschäftsführerin`) it is punctuation, and every word is learned.
+fn before_surname(text: &str, start: usize, end: usize, found: &[(usize, usize, f32)]) -> usize {
     let span = &text[start..end];
+    let given_follows = || {
+        let rest = text[end..].trim_start_matches([' ', '\t']);
+        let Some(after) = rest.strip_prefix(',') else {
+            return false;
+        };
+        let at = text.len() - after.trim_start().len();
+        found
+            .iter()
+            .any(|&(s, e, _)| s == at && detect::name_words(&text[s..e]).count() == 1)
+    };
     let comma = match span.find(',') {
         Some(c) => c,
-        None if text[end..].trim_start_matches([' ', '\t']).starts_with(',') => span.len(),
+        None if given_follows() => span.len(),
         None => return 0,
     };
     // The surname is the last word before the comma up to a space: a
@@ -727,6 +742,37 @@ mod tests {
         assert!(!learn(&names, "Jonas Brandt", "Jonas Brandt"));
     }
 
+    /// Learns `text` with each of `names` a person found in it.
+    fn learn_all(list: &Names, text: &str, names: &[&str]) {
+        let spans: Vec<(usize, usize, f32)> = names
+            .iter()
+            .map(|n| {
+                let s = text.find(n).unwrap();
+                (s, s + n.len(), 0.9)
+            })
+            .collect();
+        let kept: Vec<(usize, usize)> = spans.iter().map(|s| (s.0, s.1)).collect();
+        list.read(text, Source::Text, &spans, &[], &kept);
+    }
+
+    #[test]
+    fn a_comma_after_a_name_in_a_list_or_before_a_role_is_no_surname_comma() {
+        // Names in a list, and a name before a role: each word is learned.
+        // Only a lone given name found right after the comma makes the name
+        // before it `Surname, Given` (ADR-0086).
+        let list = Names::default();
+        learn_all(
+            &list,
+            "Teilnehmer: Mira Albers, Jonas Brandt.",
+            &["Mira Albers", "Jonas Brandt"],
+        );
+        learn_all(&list, "Lena Sommer, Geschäftsführerin", &["Lena Sommer"]);
+        assert_eq!(
+            found(&list, "Später riefen Mira, Jonas und Lena an", Source::Text),
+            ["Mira", "Jonas", "Lena"]
+        );
+    }
+
     #[test]
     fn a_word_before_surname_and_comma_stays_off_the_list() {
         // `Surname, Given`: the word right before the comma is the surname.
@@ -734,15 +780,16 @@ mod tests {
         // learned, the file's names fill it everywhere (`Mandat-Eigenschaften`).
         let names = Names::default();
         learn(&names, "Mandat Albers, Mira", "Mandat Albers, Mira");
-        // The finding may end before the comma, as NER gives it.
-        learn(&names, "Sieger Brandt, Jonas", "Sieger Brandt");
+        // The finding may end before the comma, as NER gives it, with the
+        // given name a finding of its own.
+        learn_all(&names, "Sieger Brandt, Jonas", &["Sieger Brandt", "Jonas"]);
         assert_eq!(
             found(
                 &names,
                 "Mandat-Eigenschaften: Albers, Mira; Sieger Jonas Brandt",
                 Source::Text
             ),
-            ["Albers", "Mira", "Brandt"]
+            ["Albers", "Mira", "Jonas", "Brandt"]
         );
         // A double surname with a hyphen is one surname.
         learn(

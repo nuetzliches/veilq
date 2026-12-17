@@ -1118,8 +1118,13 @@ fn candidates(
         }
     }
     // The cells of a table's columns with personal data (ADR-0090).
+    // A cell whose value the policy allows (or a user released) is left.
     let fills = column_fills(&engine.policy().tables, &first, &out, w, h);
-    out.extend(fills);
+    out.extend(
+        fills
+            .into_iter()
+            .filter(|(_, _, text)| !text.as_deref().is_some_and(|t| engine.allows(t))),
+    );
     let marks = likely_false(engine, &out, (w, h));
     Ok(out
         .into_iter()
