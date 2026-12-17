@@ -22,7 +22,9 @@ formula that Excel computes again when the file is opened.
    applies as it is.
 2. **Only the cell:** a cell to fill becomes an inline string with its
    placeholder or stand-in. A shared string it showed stays where other
-   cells show it (`folgt` in a status column).
+   cells show it (`folgt` in a status column); one that only cells filled
+   so showed is filled whole in `sharedStrings.xml` too, or the value
+   would stay in the file in clear (review before 0.11.0).
 3. **A formula is an error (fail closed)** when the column would fill its
    cell: Excel would compute the value again. A formula's cached value
    that its own findings already cover whole is replaced as before.

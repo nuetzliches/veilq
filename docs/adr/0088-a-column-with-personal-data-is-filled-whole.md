@@ -22,18 +22,23 @@ reads. The same holds for an export as CSV or JSON.
    `IBAN_CODE`, `DATE_OF_BIRTH`, `CUSTOMER_NUMBER` or `COURT_FILE_NUMBER`.
    A CSV or TSV column is its number; a JSON value's column is its pointer
    with each array index as `*` (`/3/kontakt` and `/7/kontakt` are one); an
-   NDJSON line is a row. An object's keys are no cells.
+   NDJSON line is a row. An object's keys are no cells, and their findings
+   count for no column. A finding the policy drops (`[decider] drop`) or
+   the decider marks as likely no personal data does not count.
 2. **Every non-empty cell of a sensitive column is filled whole**, each its
    own finding of the detector `column` at confidence 1.0. The head stays.
    A cell takes the type of its own longest finding of those types, else
-   the column's most frequent type; a finding that covers the cell already
-   stays as it is.
+   the column's most frequent type; a finding of any type that covers the
+   cell already stays as it is. A value the policy allows (`allow`, which a
+   release in the UI joins) stays.
 3. **On for all purposes.** The policy's `[tables]` turns it off
    (`whole_column = false`) and sets `min_cells` and `min_share`; a share
    outside (0, 1] or no cells is an error.
 4. **A table is read whole** before its first cell is written: it is
    scanned once to find the sensitive columns, then run again. A large CSV
-   is held in memory for that.
+   is held in memory for that. NDJSON read from stdin is the exception: a
+   log piped through veilq is written line by line as it comes, and no
+   column is filled whole (`Engine::streamed`).
 5. **Measured apart.** `veilq-eval check` counts a `column` finding that no
    truth explains in its own column (`fills`), not as a false finding: the
    filling is meant. A detector's false findings count as before. The
@@ -54,14 +59,20 @@ under a head row, need a card of their own.
 - A column the detectors find in fewer than a third of its cells is left
   as it was: without a name model, names in capitals in a subject are found
   in too few cells (`de/csv/bookings` on seed 7001).
-- A CSV is no longer written while it is read.
+- A CSV is no longer written while it is read; nor is an NDJSON file, but
+  NDJSON from stdin is.
 
 ## Enforced by
 
 - `crates/veilq-core/src/engine.rs` (`sensitive_columns`, `table_cells`,
   `json_column`, `Segment::column_key`, `emit`), tests
   `a_column_with_personal_data_is_filled_whole`,
-  `a_column_below_the_share_keeps_its_cells`
+  `a_column_below_the_share_keeps_its_cells`,
+  `a_column_fill_leaves_an_allowed_value_and_a_cell_a_finding_covers`,
+  `an_objects_keys_make_no_column`,
+  `findings_dropped_or_likely_false_make_no_column`,
+  `a_streamed_table_is_written_as_it_comes`
+- `crates/veilq/src/main.rs` (`run_any`: NDJSON from stdin streamed)
 - `crates/veilq-core/src/policy.rs` (`Tables`)
 - `crates/veilq-eval/src/check.rs` (`Document::score`), test
   `a_cell_filled_for_its_column_is_counted_apart`

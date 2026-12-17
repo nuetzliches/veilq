@@ -58,6 +58,22 @@ fn hold(f: &models::PinnedFile, downloads: &Path) -> anyhow::Result<std::fs::Fil
     Ok(lock)
 }
 
+/// Whether the download of `f` is kept for one of `rest`, the files after
+/// it: several files out of one archive (the GPU build's runtime and its
+/// providers, ADR-0094) download it once, and it stays until the last of
+/// them that still needs installing. A later file already in place needs
+/// nothing, or the archive would never be removed.
+fn needed_later(
+    rest: &[&models::PinnedFile],
+    f: &models::PinnedFile,
+    dir: &Path,
+    downloads: &Path,
+) -> bool {
+    let tmp = download_path(f, downloads);
+    rest.iter()
+        .any(|g| g.name == f.name && download_path(g, downloads) == tmp && !is_current(g, dir))
+}
+
 /// Fetches and installs the files of `component` into `dir` that are not
 /// there yet or not as this release pins them; `progress` is called as the
 /// download grows.
@@ -82,12 +98,7 @@ pub fn component(
             continue;
         }
         let tmp = download_path(f, &downloads);
-        // Several files out of one archive (the GPU build's runtime and its
-        // providers, ADR-0094): the archive is downloaded once and kept
-        // until the last of them is installed.
-        let later = files[i + 1..]
-            .iter()
-            .any(|g| g.name == f.name && download_path(g, &downloads) == tmp);
+        let later = needed_later(&files[i + 1..], f, dir, &downloads);
         if tmp.is_file() && models::sha256_of(&tmp).is_ok_and(|h| h == f.sha256) {
             let result = models::install(f, &tmp, dir);
             if !later {
@@ -146,6 +157,31 @@ pub fn component(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_shared_archive_is_kept_only_for_a_file_still_missing() {
+        // Three files out of one wheel: the first is fetched again, the two
+        // after it are in place. Kept for them, the wheel would stay in
+        // `.downloads` for good.
+        let file = |file: &'static str| models::PinnedFile {
+            detector: "gpu",
+            file,
+            base: "https://files.pythonhosted.org/packages/00",
+            name: "runtime.whl",
+            sha256: "0",
+            member: Some("lib/x"),
+            target: None,
+        };
+        let (a, b, c) = (file("rt/a.dll"), file("rt/b.dll"), file("rt/c.dll"));
+        let dir = tempfile::tempdir().unwrap();
+        let downloads = dir.path().join(".downloads");
+        std::fs::create_dir_all(dir.path().join("rt")).unwrap();
+        assert!(needed_later(&[&b, &c], &a, dir.path(), &downloads));
+        std::fs::write(dir.path().join("rt/b.dll"), b"b").unwrap();
+        assert!(needed_later(&[&b, &c], &a, dir.path(), &downloads));
+        std::fs::write(dir.path().join("rt/c.dll"), b"c").unwrap();
+        assert!(!needed_later(&[&b, &c], &a, dir.path(), &downloads));
+    }
 
     #[test]
     fn two_fetches_at_once_never_share_a_download() {

@@ -14,6 +14,8 @@ Notable changes per release. The format follows
   and with CUDA 13 and cuDNN 9 installed; CoreML on macOS with Apple
   silicon. About five times faster on scans; a GPU that cannot be used is an
   error, never a fallback to the CPU. `veilq models list` names the device.
+  The wheel is removed once its last missing file is installed; on an
+  Intel Mac `veilq models fetch gpu` says there is no GPU build.
 
 ### Changed
 
@@ -46,12 +48,19 @@ Notable changes per release. The format follows
   IBAN, a date of birth or a customer or file number has every non-empty
   cell below its head filled, each a finding of the detector `column`; a
   cell keeps the type of its own finding, else takes the column's most
-  frequent one. The policy's `[tables]` turns it off (`whole_column`) and
-  sets the threshold (`min_cells`, `min_share`). A table is read whole
-  before it is written. Pictures follow.
+  frequent one, and a cell a finding of another type covers keeps that
+  (a card number stays one). A value the policy allows, or one released in
+  the UI, stays. Findings the policy drops or the decider marks as likely
+  no personal data, and an object's keys, do not make a column. The
+  policy's `[tables]` turns it off (`whole_column`) and sets the threshold
+  (`min_cells`, `min_share`). A table is read whole before it is written;
+  NDJSON from stdin (`veilq redact - --format ndjson`) is still written
+  line by line as it comes, without filling a column whole. Pictures
+  follow.
 - The same in an XLSX sheet (ADR-0089), row 1 as the head: a cell to fill
   becomes an inline string, so a shared string it showed stays where other
-  cells show it; a formula the column would fill is an error, since Excel
+  cells show it, and is filled whole in `sharedStrings.xml` where no other
+  cell shows it; a formula the column would fill is an error, since Excel
   would compute it again.
 - The same in a picture (ADR-0090): a run of at least three rows of two or
   more cells is a table, its first row the head; a column is a head's cell
@@ -101,7 +110,10 @@ Notable changes per release. The format follows
 - A word before `Surname, Given` is not learned (ADR-0086): a heading or a
   role a name model reads into the name (`Mandat`, `Sieger`) no longer
   becomes a name of the file and is no longer filled everywhere. The
-  finding itself is filled as before.
+  finding itself is filled as before. A comma right after a name counts
+  only when a lone given name found as one follows (`Sieger Brandt,
+  Jonas`): in a list (`Mira Albers, Jonas Brandt`) or before a role
+  (`Lena Sommer, Geschäftsführerin`) every word of the name is learned.
 - A number after its word is a customer number (ADR-0085): after
   `Kundennummer`, `Mandanten-Nr.`, `Vertragsnummer` or `Ihre Nummer für
   mich`, a value of four digits or more is filled as `CUSTOMER_NUMBER`,

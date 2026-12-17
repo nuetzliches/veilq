@@ -757,7 +757,12 @@ fn models_command(command: ModelsCommand) -> anyhow::Result<Outcome> {
 
 fn pinned_files(detector: &str) -> anyhow::Result<Vec<&'static models::PinnedFile>> {
     let files = models::pinned_for(detector);
-    if files.is_empty() && detector == models::GPU && cfg!(target_os = "macos") {
+    // CoreML stands in for the GPU on Apple silicon only, as
+    // `runtime::resolve` has it; an Intel Mac has no GPU build.
+    if files.is_empty()
+        && detector == models::GPU
+        && cfg!(all(target_os = "macos", target_arch = "aarch64"))
+    {
         anyhow::bail!("on macOS `--device gpu` uses CoreML, part of the runtime: nothing to fetch");
     }
     if files.is_empty() {
@@ -775,12 +780,18 @@ fn format_of(path: &Path, explicit: Option<&str>) -> anyhow::Result<Format> {
 }
 
 /// A run of any format: text formats streamed, containers read whole.
+/// NDJSON from stdin (`piped`) is written line by line as it comes, without
+/// filling a column whole (ADR-0088): that would wait for the input's end.
 fn run_any(
     engine: &Engine,
     mut reader: Box<dyn std::io::BufRead>,
     output: Option<&mut dyn Write>,
     format: Format,
+    piped: bool,
 ) -> anyhow::Result<veilq_core::engine::Run> {
+    if piped && format == Format::Ndjson {
+        return Ok(engine.streamed().run(reader, output, format)?);
+    }
     if !format.is_container() {
         return Ok(engine.run(reader, output, format)?);
     }
@@ -857,7 +868,7 @@ fn scan(
     let mut results: Vec<(String, Report)> = Vec::new();
     let mut readings = Vec::new();
     for (file, format) in files.iter().zip(formats) {
-        let run = run_any(&engine, open(file)?, None, format)
+        let run = run_any(&engine, open(file)?, None, format, is_stdin(file))
             .with_context(|| file.display().to_string())?;
         let name = if dir {
             display_relative(path, file)
@@ -1031,14 +1042,15 @@ fn redact(
         .without_watermark(pictures.no_watermark);
     let format = format_of(path, input.format.as_deref())?;
     let reader = open(path)?;
+    let piped = is_stdin(path);
     let run = if is_stdin(output) {
         let mut stdout = std::io::stdout().lock();
-        run_any(&engine, reader, Some(&mut stdout), format)?
+        run_any(&engine, reader, Some(&mut stdout), format, piped)?
     } else {
         // The mapping is encrypted before the output appears, so that a
         // pseudonymized output never exists without its way back.
         write_atomically(output, |w| {
-            let run = run_any(&engine, reader, Some(w), format)?;
+            let run = run_any(&engine, reader, Some(w), format, piped)?;
             if let (Some(p), Some(r)) = (mapping_path, &recipients) {
                 let data = veilq_core::mapping::encrypt(&run.mapping, r)?;
                 write_atomically(p, |m| Ok(m.write_all(&data)?))?;

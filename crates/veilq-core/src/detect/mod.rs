@@ -672,7 +672,7 @@ impl Detector {
         out
     }
 
-    fn allowed(&self, value: &str) -> bool {
+    pub(crate) fn allowed(&self, value: &str) -> bool {
         let n = pseudonym::normalise_plain(value);
         self.allow.values.contains(&n)
             || self.allow.patterns.iter().any(|p| p.is_match(value))

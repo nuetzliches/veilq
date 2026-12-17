@@ -1389,6 +1389,11 @@ struct Workbook {
     shared: Vec<Segment>,
     /// Per shared string: the cells that show it and their column's name.
     uses: std::cell::RefCell<HashMap<usize, Vec<Shown>>>,
+    /// Shared strings a cell of a column with personal data showed (ADR-0088,
+    /// ADR-0089), with the type the column fills: one no other cell shows is
+    /// filled whole in `sharedStrings.xml` too, or the value would stay
+    /// there in clear.
+    column_filled: std::cell::RefCell<HashMap<usize, EntityType>>,
 }
 
 impl Workbook {
@@ -1447,6 +1452,7 @@ impl Workbook {
             sheets,
             shared,
             uses: Default::default(),
+            column_filled: Default::default(),
         })
     }
 
@@ -1745,17 +1751,26 @@ impl Workbook {
             }
             // A cell of a column with personal data (ADR-0088) is filled
             // whole as a cell of its own, an inline string: a shared string
-            // it shows stays where other cells show it.
+            // it shows stays where other cells show it, and is filled whole
+            // where none does (`shared_strings`).
             if let Some(entity) = engine.column(&Self::column_key(name, c.column))
                 && c.row > 1
             {
                 let text = self.cell_text(&c);
                 let mut found = engine.findings(&text, &context)?;
-                crate::engine::fill_cell(&text, &mut found, entity);
+                engine.fill_column_cell(&text, &mut found, entity);
                 if found
                     .iter()
                     .any(|f| f.detector == crate::engine::COLUMN_DETECTOR)
                 {
+                    if c.t.as_deref() == Some("s")
+                        && let Some(i) = c
+                            .value
+                            .as_ref()
+                            .and_then(|v| v.1.trim().parse::<usize>().ok())
+                    {
+                        self.column_filled.borrow_mut().insert(i, entity.clone());
+                    }
                     if c.formula.is_some() {
                         return Err(error(format!(
                             "{sheet}!{}: a formula in a column with personal data; veilq does not rewrite formulas",
@@ -1869,6 +1884,7 @@ impl Workbook {
         out: &mut Outcome,
     ) -> Result<Option<String>, Error> {
         let uses = self.uses.borrow();
+        let column_filled = self.column_filled.borrow();
         let mut edits = Vec::new();
         for (i, seg) in self.shared.iter().enumerate() {
             let text = seg.text();
@@ -1910,6 +1926,13 @@ impl Workbook {
                 }
             }
             engine.count_lifted(lifted);
+            // Shown only by cells their column filled whole (ADR-0089): no
+            // cell shows it any more, and it is filled whole here too. One
+            // that another cell still shows stays as that cell reads it.
+            let filled = column_filled.get(&i).filter(|_| shown.is_empty());
+            if let Some(entity) = filled {
+                crate::engine::fill_cell(&text, &mut all, entity);
+            }
             if all.is_empty() {
                 continue;
             }
@@ -1932,7 +1955,11 @@ impl Workbook {
             } else {
                 vec![None; all.len()]
             };
-            let places: Vec<Place> = if shown.is_empty() {
+            // The cells that showed it were reported where they are filled;
+            // the string is not reported again.
+            let places: Vec<Place> = if filled.is_some() {
+                Vec::new()
+            } else if shown.is_empty() {
                 vec![seg.place.clone()]
             } else {
                 shown
@@ -2287,6 +2314,29 @@ mod tests {
             panic!("a formula the column fills must fail");
         };
         assert!(e.to_string().contains("Liste!A3"), "{e}");
+        // A shared string only the filled cell showed: no detector finds
+        // it, and it must not stay in `sharedStrings.xml` in clear.
+        let only = sst.replace("</sst>", "<si><t>Rückruf erbeten</t></si></sst>");
+        let input = zip(&[
+            ("xl/workbook.xml", wb.as_bytes()),
+            ("xl/_rels/workbook.xml.rels", rels.as_bytes()),
+            ("xl/sharedStrings.xml", only.as_bytes()),
+            (
+                "xl/worksheets/sheet1.xml",
+                sheet(r#"<c r="A3" t="s"><v>5</v></c>"#).as_bytes(),
+            ),
+        ]);
+        let r = process(&default_engine(), &input, true).unwrap();
+        let sst_out = unzip(&r.output, "xl/sharedStrings.xml");
+        assert!(!sst_out.contains("Rückruf"), "{sst_out}");
+        assert!(sst_out.contains("<t>folgt</t>"), "{sst_out}");
+        // Reported once, at its cell.
+        assert_eq!(
+            r.findings.iter().filter(|f| f.detector == "column").count(),
+            1,
+            "{:?}",
+            r.findings
+        );
         // Switched off, each cell keeps its own findings.
         let policy = crate::Policy::parse("version = 1\n[tables]\nwhole_column = false\n").unwrap();
         let off = Engine::new(&policy, None, b"s", None).unwrap();
