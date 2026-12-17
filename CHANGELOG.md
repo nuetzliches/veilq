@@ -6,6 +6,8 @@ Notable changes per release. The format follows
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-17
+
 ### Added
 
 - The models can run on the GPU (ADR-0094): `--device gpu` or
@@ -16,32 +18,6 @@ Notable changes per release. The format follows
   error, never a fallback to the CPU. `veilq models list` names the device.
   The wheel is removed once its last missing file is installed; on an
   Intel Mac `veilq models fetch gpu` says there is no GPU build.
-
-### Changed
-
-- `veilq-eval check` counts precision per truth, not per box (ADR-0087):
-  `1 − false / (false + hit)`, each truth a finding touches once. A box
-  that only doubles a right one no longer counts. The gates' precision
-  floors move to what main reaches with it over the held-out seeds.
-- A line OCR read badly is filled under `legal` (or noted for review) only
-  when no second reading confirms it (ADR-0091): its reading in black and
-  white or as handwriting within 0.15 of it, in letters and digits with
-  case aside, makes it read. A line of fewer than three letters and digits
-  (mostly an icon) is read badly nowhere. What is left of a line the
-  picture's edge cuts is filled as before. The corpus draws a case file's
-  journal with icons and a highlighted row, `de/png/journal`.
-- A picture's column is filled whole (ADR-0090) only from the cells that
-  stand under one of its head's cells (ADR-0092): a paragraph reaching
-  under two of them belongs to no column. The corpus draws a mail's
-  statement of fees with justified paragraphs below, `de/png/fees`.
-- The names of a file (ADR-0047) no longer learn a person of one word that
-  NER alone proposed (ADR-0093): a capitalised word NER took for a name
-  once stays a finding where it stands and is not filled across the file.
-  A name of two words, or one another detector proposed too (a
-  salutation, a name field), is learned as before.
-
-### Added
-
 - A column with personal data is filled whole (ADR-0088): in CSV, TSV,
   JSON and NDJSON, a column at least two and a third of whose non-empty
   cells hold a name, an address, an e-mail address, a phone number, an
@@ -80,19 +56,40 @@ Notable changes per release. The format follows
   and a results list of surnames. The gate holds it at what main reaches
   over the held-out seeds (recall 1.0, precision 0.5): 7 to 9 false names
   per page, left for a structural fix. Detection is unchanged.
-
 - Findings are released in a batch in the UI (ADR-0082): put them aside
   with the box beside each, Ctrl+click or Shift+click for a range, or "All
   n of this value", also on a still image. "Redact again" releases them in
   one run, keeps a case each and proposes their rules one after the other.
   Copy and Save wait until then. The single release stays a shortcut.
-
 - The report carries `review_notes` (ADR-0081): each review reason as a
   stable code with its values (counts, percentages, a type, a part, a
   place in a picture), beside the English sentences of `review_reasons`,
   which stay as they are. The UI shows every reason in German or English
   by its code, and a reason that names a place in the picture gets a
   "Show" button that zooms to it, frames it and dims the rest.
+
+### Changed
+
+- `veilq-eval check` counts precision per truth, not per box (ADR-0087):
+  `1 − false / (false + hit)`, each truth a finding touches once. A box
+  that only doubles a right one no longer counts. The gates' precision
+  floors move to what main reaches with it over the held-out seeds.
+- A line OCR read badly is filled under `legal` (or noted for review) only
+  when no second reading confirms it (ADR-0091): its reading in black and
+  white or as handwriting within 0.15 of it, in letters and digits with
+  case aside, makes it read. A line of fewer than three letters and digits
+  (mostly an icon) is read badly nowhere. What is left of a line the
+  picture's edge cuts is filled as before. The corpus draws a case file's
+  journal with icons and a highlighted row, `de/png/journal`.
+- A picture's column is filled whole (ADR-0090) only from the cells that
+  stand under one of its head's cells (ADR-0092): a paragraph reaching
+  under two of them belongs to no column. The corpus draws a mail's
+  statement of fees with justified paragraphs below, `de/png/fees`.
+- The names of a file (ADR-0047) no longer learn a person of one word that
+  NER alone proposed (ADR-0093): a capitalised word NER took for a name
+  once stays a finding where it stands and is not filled across the file.
+  A name of two words, or one another detector proposed too (a
+  salutation, a name field), is learned as before.
 
 ### Fixed
 
