@@ -57,6 +57,12 @@ ignore = [
     # no secret goes through it. age 0.12.1 is the newest age; drop this
     # once age moves to crypto-bigint 0.7.
     { id = "RUSTSEC-2026-0387", reason = "P-256 code of age that veilq never calls; X25519 only" },
+    # curve25519-dalek 4.1.3 (AVX-512 backend): reached only through age's
+    # x25519-dalek 2, whose x-only multiplication the advisory names
+    # unaffected; and 4.1.3 takes that backend only on a nightly compiler,
+    # veilq builds on stable. Fixed in 5.1.0; drop this once age moves to
+    # x25519-dalek 3.
+    { id = "RUSTSEC-2026-0620", reason = "curve25519-dalek AVX-512 backend: x25519 unaffected, nightly only in 4.1.3" },
     # Unmaintained, no successor; build time only: proc macros.
     { id = "RUSTSEC-2026-0374", reason = "basic-toml: build-time dependency of age's i18n macros" },
     { id = "RUSTSEC-2024-0436", reason = "paste: proc macro of tokenizers, build time only" },
